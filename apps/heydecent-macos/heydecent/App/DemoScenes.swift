@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 /// Jump straight to any screen for demos and visual QA:
 /// `open heydecent.app --args -scene home` (see `all` for names).
@@ -19,6 +20,21 @@ enum DemoScenes {
             let text = args[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 Brain.shared.ask(text, speakAloud: true)
+            }
+        }
+        // QA: switch settings section after launch, like clicking the sidebar: `-thenSection microphone`.
+        if let i = args.firstIndex(of: "-thenSection"), i + 1 < args.count, let section = SettingsSection(rawValue: args[i + 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppState.shared.homeRoute = .settings(section) }
+        }
+        // QA: run Settings → Microphone → Test (asks for mic access first if needed): `-micTest`.
+        if args.contains("-micTest") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    DispatchQueue.main.async {
+                        MicMonitor.log("permission granted=\(granted)")
+                        AppState.shared.testMicrophone()
+                    }
+                }
             }
         }
         // QA: print brain/voice latency with the current settings: `-latency 3`.

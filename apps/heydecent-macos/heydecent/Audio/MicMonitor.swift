@@ -1,14 +1,12 @@
 import AVFoundation
 import AppKit
-import AudioToolbox
 import CoreAudio
+import CoreMedia
 import Observation
 import os
 
-/// Reads the real microphone level when permission exists; otherwise AppState
-/// simulates a level so the meters still animate.
 nonisolated struct AudioInputDevice: Identifiable, Hashable, Sendable {
-    /// CoreAudio device UID (stable across launches).
+    /// CoreAudio device UID (stable across launches; equals `AVCaptureDevice.uniqueID`).
     var id: String
     var name: String
     var isDefault: Bool
@@ -16,13 +14,16 @@ nonisolated struct AudioInputDevice: Identifiable, Hashable, Sendable {
 
 /// Owns the microphone.
 ///
-/// One `AVAudioEngine` is kept for the app's lifetime so `start()` is cheap (the user is about to
-/// talk); only the tap and the engine's running state change per turn. Starting an input engine can
-/// block for hundreds of ms (e.g. AirPods switching profiles), so `start()`/`stop()` return at once
-/// and the engine work happens on a serial queue; `isRunningReal` turns true when capture is live.
+/// Capture runs on an `AVCaptureSession`, which copes with Bluetooth headsets switching into
+/// headset mode (format and route change) on its own. An `AVAudioEngine` input tap doesn't: it
+/// stops on every such change, and re-tapping it with a stale format throws an exception that
+/// kills the app. Starting a session can block for hundreds of ms (AirPods switching profiles), so
+/// `start()`/`stop()` return at once and the work happens on a serial queue; `isRunningReal`
+/// turns true once audio is actually arriving.
 ///
 /// Speech recognition hooks in through `bufferConsumer`, which receives every captured buffer on
-/// the audio thread (in the device's native format; STT sessions convert).
+/// the capture queue (Float32, the device's own rate and channel count; STT sessions convert).
+/// When mic permission is missing, `start()` is a no-op and AppState simulates a level.
 @Observable
 final class MicMonitor {
     static let shared = MicMonitor()
@@ -38,7 +39,7 @@ final class MicMonitor {
             if wantsRunning { restart() }
         }
     }
-    /// Receives every captured buffer on the audio thread while running (speech recognition hooks in here).
+    /// Receives every captured buffer on the capture queue while running (speech recognition hooks in here).
     /// Thread-safe: may be set from any thread.
     nonisolated var bufferConsumer: (@Sendable (AVAudioPCMBuffer) -> Void)? {
         get { capture.consumer.withLock { $0 } }
@@ -51,7 +52,9 @@ final class MicMonitor {
     @ObservationIgnored private nonisolated let capture = MicCapture()
     @ObservationIgnored private var wantsRunning = false
     @ObservationIgnored private var request = 0
-    @ObservationIgnored private var configObserver: NSObjectProtocol?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var recoverRequest = 0
+    @ObservationIgnored private var recentRecoveries: [TimeInterval] = []
 
     private static let deviceKey = "audio.inputDeviceUID"
 
@@ -60,6 +63,23 @@ final class MicMonitor {
         devices = CoreAudioDevices.inputDevices()
         CoreAudioDevices.observeChanges {
             MainActor.assumeIsolated { MicMonitor.shared.devicesChanged() }
+        }
+        capture.onFirstAudio = {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if MicMonitor.shared.wantsRunning { MicMonitor.shared.isRunningReal = true }
+                }
+            }
+        }
+        capture.onLevel = { level, generation in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard MicMonitor.shared.capture.generation.withLock({ $0 }) == generation else { return }
+                    let app = AppState.shared
+                    let next = app.micLevel * 0.6 + level * 0.4
+                    if abs(next - app.micLevel) > 0.01 { app.micLevel = next }
+                }
+            }
         }
     }
 
@@ -71,23 +91,8 @@ final class MicMonitor {
     func start() {
         guard !wantsRunning, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         wantsRunning = true
-        request += 1
-        let id = request
-        if configObserver == nil {
-            configObserver = NotificationCenter.default.addObserver(
-                forName: .AVAudioEngineConfigurationChange, object: capture.engine, queue: .main
-            ) { _ in
-                MainActor.assumeIsolated { MicMonitor.shared.configurationChanged() }
-            }
-        }
-        let preferred = selectedDeviceUID
-        let capture = self.capture
-        capture.queue.async {
-            let ok = capture.start(preferredUID: preferred)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { MicMonitor.shared.started(ok, request: id) }
-            }
-        }
+        observeSessionIfNeeded()
+        launch()
     }
 
     func stop() {
@@ -101,122 +106,190 @@ final class MicMonitor {
         AppState.shared.micLevel = 0
     }
 
+    nonisolated static func log(_ s: String) {
+        FileHandle.standardError.write(Data("mic: \(s)\n".utf8))
+    }
+
     // MARK: Private
 
+    private func launch() {
+        request += 1
+        let id = request
+        let preferred = selectedDeviceUID
+        let capture = self.capture
+        capture.queue.async {
+            let ok = capture.start(preferredUID: preferred)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { MicMonitor.shared.started(ok, request: id) }
+            }
+        }
+    }
+
     private func started(_ ok: Bool, request id: Int) {
+        Self.log("started ok=\(ok)")
         guard id == request else { return }  // a stop/restart came in meanwhile; it's queued after us
-        isRunningReal = ok
-        if !ok { wantsRunning = false }
+        if !ok {
+            isRunningReal = false
+            wantsRunning = false
+        }
     }
 
     private func restart() {
         guard wantsRunning else { return }
-        stop()
-        start()
+        isRunningReal = false
+        capture.generation.withLock { $0 += 1 }
+        launch()
+    }
+
+    private func observeSessionIfNeeded() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        // A session stops on runtime errors (device vanished, media services reset). Recover gently.
+        observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: nil, queue: .main) { note in
+            let source = note.object as AnyObject?
+            let message = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "unknown"
+            MainActor.assumeIsolated {
+                guard let source, source === MicMonitor.shared.capture.session else { return }
+                MicMonitor.log("session error: \(message)")
+                MicMonitor.shared.recoverSoon()
+            }
+        })
     }
 
     private func devicesChanged() {
         devices = CoreAudioDevices.inputDevices()
         guard wantsRunning else { return }
         // Follow the default when no device is pinned; fall back when the pinned one vanished.
-        let desired: AudioDeviceID? = {
-            if let uid = selectedDeviceUID, let id = CoreAudioDevices.deviceID(forUID: uid) { return id }
-            return CoreAudioDevices.defaultInputDeviceID()
-        }()
-        if desired != capture.appliedDevice.withLock({ $0 }) { restart() }
+        // Only switch when the device we should use actually differs from the one in use.
+        let desired = (selectedDeviceUID.flatMap { uid in devices.first { $0.id == uid } } ?? devices.first(where: \.isDefault))?.id
+        if let desired, desired != capture.activeUID.withLock({ $0 }) {
+            recoverSoon()
+        }
     }
 
-    private func configurationChanged() {
-        // The engine stops itself on a configuration change (sample rate, route…). Re-tap.
+    /// Coalesces bursts of notifications, and allows at most 4 restarts per 5 s.
+    private func recoverSoon() {
         guard wantsRunning else { return }
-        capture.appliedDevice.withLock { $0 = nil }
-        restart()
+        recoverRequest += 1
+        let id = recoverRequest
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            MainActor.assumeIsolated {
+                let monitor = MicMonitor.shared
+                guard id == monitor.recoverRequest, monitor.wantsRunning else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                monitor.recentRecoveries.removeAll { now - $0 > 5 }
+                guard monitor.recentRecoveries.count < 4 else {
+                    MicMonitor.log("too many changes; waiting")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        MainActor.assumeIsolated { MicMonitor.shared.recoverSoon() }
+                    }
+                    return
+                }
+                monitor.recentRecoveries.append(now)
+                monitor.restart()
+            }
+        }
     }
 }
 
-/// The capture engine. Every method except the locks runs on `queue`.
-nonisolated final class MicCapture: @unchecked Sendable {
+/// The capture session. Every method except the locks runs on `queue`.
+nonisolated final class MicCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "app.heydecent.mic", qos: .userInteractive)
-    let engine = AVAudioEngine()
+    private let bufferQueue = DispatchQueue(label: "app.heydecent.mic.buffers", qos: .userInteractive)
+    private let sessionLock = OSAllocatedUnfairLock<AVCaptureSession?>(initialState: nil)
+    /// The running session (replaced on every start).
+    var session: AVCaptureSession? { sessionLock.withLock { $0 } }
     let consumer = OSAllocatedUnfairLock<(@Sendable (AVAudioPCMBuffer) -> Void)?>(initialState: nil)
-    /// Bumped on every start/stop so late level updates from an old tap are dropped.
+    /// Bumped on every start/stop so late level updates from an old session are dropped.
     let generation = OSAllocatedUnfairLock(initialState: 0)
-    let appliedDevice = OSAllocatedUnfairLock<AudioDeviceID?>(initialState: nil)
-    private var tapped = false
+    /// UID of the device being captured.
+    let activeUID = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let sawAudio = OSAllocatedUnfairLock(initialState: false)
+    private let levelClock = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
 
-    /// Starts capture through the preferred device, falling back to the system default.
+    var onFirstAudio: (@Sendable () -> Void)?
+    var onLevel: (@Sendable (CGFloat, Int) -> Void)?
+
+    /// Starts capture through the preferred device (nil = system default), falling back to the default.
     func start(preferredUID: String?) -> Bool {
-        if run(preferredUID: preferredUID) { return true }
-        return preferredUID != nil && run(preferredUID: nil)
+        stop()
+        let device = preferredUID.flatMap { uid in AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+        ).devices.first { $0.uniqueID == uid } } ?? AVCaptureDevice.default(for: .audio)
+        guard let device else {
+            MicMonitor.log("no microphone")
+            return false
+        }
+        let session = AVCaptureSession()
+        do {
+            let input = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(input) else { return false }
+            session.addInput(input)
+        } catch {
+            MicMonitor.log("can't open \(device.localizedName): \(error.localizedDescription)")
+            return false
+        }
+        let output = AVCaptureAudioDataOutput()
+        // Float32, non-interleaved, at the device's own rate: maps 1:1 onto AVAudioPCMBuffer.
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsNonInterleaved: true,
+            AVLinearPCMIsBigEndianKey: false,
+        ]
+        output.setSampleBufferDelegate(self, queue: bufferQueue)
+        guard session.canAddOutput(output) else { return false }
+        session.addOutput(output)
+
+        sawAudio.withLock { $0 = false }
+        activeUID.withLock { $0 = device.uniqueID }
+        sessionLock.withLock { $0 = session }
+        session.startRunning()   // blocks until running (or failed)
+        MicMonitor.log("capturing from \(device.localizedName), running=\(session.isRunning)")
+        return session.isRunning
     }
 
     func stop() {
-        if tapped {
-            engine.inputNode.removeTap(onBus: 0)
-            tapped = false
+        let old = sessionLock.withLock { s -> AVCaptureSession? in
+            let old = s
+            s = nil
+            return old
         }
-        engine.stop()
+        old?.stopRunning()
+        activeUID.withLock { $0 = nil }
     }
 
-    private func run(preferredUID: String?) -> Bool {
-        stop()
-        let input = engine.inputNode
-        let wanted: AudioDeviceID? = {
-            if let uid = preferredUID { return CoreAudioDevices.deviceID(forUID: uid) }
-            return CoreAudioDevices.defaultInputDeviceID()
-        }()
-        if preferredUID != nil, wanted == nil { return false }
-        if let wanted, wanted != appliedDevice.withLock({ $0 }) {
-            let status: OSStatus = input.withAudioUnit { unit in
-                guard let au = copy unit else { return kAudioUnitErr_Uninitialized }
-                var id = wanted
-                return AudioUnitSetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                            &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-            }
-            guard status == noErr else { return false }
-            appliedDevice.withLock { $0 = wanted }
-        }
+    // MARK: AVCaptureAudioDataOutputSampleBufferDelegate
 
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return false }
-        let gen = generation.withLock { $0 += 1; return $0 }
-        // Deprecated in macOS 27 in favor of an error-reporting variant whose Swift refinement isn't
-        // usable in this SDK yet; this one still works.
-        input.installTap(onBus: 0, bufferSize: 1024, format: format,
-                         block: Self.makeTap(consumer: consumer, generation: generation, expected: gen))
-        tapped = true
-        do {
-            engine.prepare()
-            try engine.start()
-            return true
-        } catch {
-            stop()
-            appliedDevice.withLock { $0 = nil }
-            return false
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let buffer = Self.pcmBuffer(from: sampleBuffer) else { return }
+        if sawAudio.withLock({ let was = $0; $0 = true; return !was }) {
+            MicMonitor.log("audio flowing (\(Int(buffer.format.sampleRate)) Hz, \(buffer.format.channelCount) ch)")
+            onFirstAudio?()
         }
+        consumer.withLock { $0 }?(buffer)
+
+        // Level for the meters, ~30 times a second.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard levelClock.withLock({ let due = now - $0 > 0.033; if due { $0 = now }; return due }),
+              let data = buffer.floatChannelData?[0] else { return }
+        let n = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<n { sum += data[i] * data[i] }
+        let rms = sqrt(sum / Float(max(n, 1)))
+        let level = CGFloat(min(1, max(0, (20 * log10(max(rms, 0.000_01)) + 50) / 40)))
+        onLevel?(level, generation.withLock { $0 })
     }
 
-    private static func makeTap(
-        consumer: OSAllocatedUnfairLock<(@Sendable (AVAudioPCMBuffer) -> Void)?>,
-        generation: OSAllocatedUnfairLock<Int>,
-        expected: Int
-    ) -> AVAudioNodeTapBlock {
-        { buffer, _ in
-            consumer.withLock { $0 }?(buffer)
-            guard let data = buffer.floatChannelData?[0] else { return }
-            let n = Int(buffer.frameLength)
-            var sum: Float = 0
-            for i in 0..<n { sum += data[i] * data[i] }
-            let rms = sqrt(sum / Float(max(n, 1)))
-            let level = CGFloat(min(1, max(0, (20 * log10(max(rms, 0.000_01)) + 50) / 40)))
-            DispatchQueue.main.async {
-                guard generation.withLock({ $0 }) == expected else { return }
-                MainActor.assumeIsolated {
-                    let app = AppState.shared
-                    let next = app.micLevel * 0.6 + level * 0.4
-                    if abs(next - app.micLevel) > 0.01 { app.micLevel = next }
-                }
-            }
-        }
+    /// Copies a captured sample buffer into an AVAudioPCMBuffer in its own format.
+    private static func pcmBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        guard let description = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: description)
+        let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        buffer.frameLength = frames
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sampleBuffer, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
+        return status == noErr ? buffer : nil
     }
 }

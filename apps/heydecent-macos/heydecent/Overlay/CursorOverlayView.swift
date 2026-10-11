@@ -17,7 +17,7 @@ struct CursorOverlayView: View {
                     .transition(.opacity)
             }
 
-            if !app.hideCursor, app.phase != .onboarding, !app.introVisible {
+            if !app.hideCursor, app.phase != .onboarding {
                 CompanionCursor(mode: cursor.mode, color: app.cursorColor.color)
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
 

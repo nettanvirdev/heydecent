@@ -5,7 +5,6 @@ import SwiftUI
 enum Phase: String {
     case onboarding   // centered window: welcome → hello
     case notchSetup   // notch cards: live in notch → permissions → all set
-    case intro        // founder video next to the cursor
     case tour         // 7-step hands-on tour
     case main         // everyday use
 }
@@ -27,7 +26,6 @@ enum NotchCard: Equatable {
     case liveInNotch
     case permission(PermissionStep)
     case allSet
-    case showAround
 }
 
 enum NotchMode: Equatable {
@@ -115,10 +113,6 @@ final class AppState {
     var dictationActive = false
     var handsFreeDictation = false
 
-    // MARK: Intro video
-    var introVisible = false
-    var introCaption = 0
-    var introProgress: Double = 0
 
     // MARK: Tour
     var tourVisible = false
@@ -293,7 +287,6 @@ final class AppState {
         toastAgentID = nil
         notchMode = .idle
         tourVisible = false
-        introVisible = false
         onboardingVisible = true
         WindowRegistry.shared.showOnboarding()
     }
@@ -399,63 +392,14 @@ final class AppState {
         }
     }
 
+    /// "Meet HeyDecent" on the All set card: straight into the hands-on tour.
     func meet() {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { notchMode = .idle }
-        phase = .intro
-        startIntro()
-    }
-
-    // MARK: - Phase C (intro video)
-
-    func startIntro() {
-        generation += 1
-        let gen = generation
-        introCaption = 0
-        introProgress = 0
-        WindowRegistry.shared.showIntro()
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { introVisible = true }
-        let duration = 15.0
-        let steps = 150
-        for i in 1...steps {
-            after(duration * Double(i) / Double(steps)) { [self] in
-                guard gen == generation, introVisible else { return }
-                introProgress = Double(i) / Double(steps)
-                let caption = min(DemoData.introCaptions.count - 1, Int(introProgress * Double(DemoData.introCaptions.count)))
-                if caption != introCaption {
-                    withAnimation(.easeOut(duration: 0.2)) { introCaption = caption }
-                }
-                if i == steps { finishIntro() }
-            }
-        }
-        if Features.buddies {
-            after(6) { [self] in
-                guard gen == generation else { return }
-                spawnAgent("shippy")
-            }
-            after(9) { [self] in
-                guard gen == generation else { return }
-                spawnAgent("research-buddy")
-            }
-        }
-    }
-
-    func skipIntro() {
-        finishIntro()
-    }
-
-    private func finishIntro() {
-        guard introVisible else { return }
-        generation += 1
-        withAnimation(.easeIn(duration: 0.25)) { introVisible = false }
-        after(0.3) { WindowRegistry.shared.hideIntro() }
         if Features.buddies {
             spawnAgent("shippy")
             spawnAgent("research-buddy")
         }
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
-            notchMode = .card(.showAround)
-        }
-        if Features.buddies { after(0.6) { [self] in showToast("shippy") } }
+        startTour()
     }
 
     private func spawnAgent(_ id: String) {
@@ -464,12 +408,6 @@ final class AppState {
             agents.append(a)
             if a.unread { stackIDs.append(id) }
         }
-    }
-
-    func showMeAround() {
-        toastAgentID = nil
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { notchMode = .idle }
-        startTour()
     }
 
     // MARK: - Phase D (tour)
@@ -974,8 +912,7 @@ final class AppState {
         closeHome()
         generation += 1
         toastAgentID = nil
-        phase = .intro
-        startIntro()
+        startTour()
     }
 
     func logOut() {

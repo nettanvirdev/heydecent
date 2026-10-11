@@ -6,7 +6,7 @@ One observable app-state object is the single source of truth (`AppState`); ever
 
 ### Enums
 ```
-Phase          = onboarding | notchSetup | intro | tour | main
+Phase          = onboarding | notchSetup | tour | main
 OnboardingStep = welcome | source | style | hello
 CharacterStyle = dreamyCloud | puffPals
 PermissionStep = microphone | accessibility | screen
@@ -38,7 +38,6 @@ Suggestion { agentName, palette, source, title, body }
 |---|---|
 | Phase | `phase` onboarding, `onboardingStep` welcome, `selectedSource` nil, `characterStyle` dreamyCloud, `onboardingVisible`, `onboardingFlyAway`, `signingIn` |
 | Notch | `notchMode` idle, `voice` idle, `voiceLevels` [5 × 0…1], `permissionGranted` set, `permissionOpened` set, `showAccessibilityHelper`, `textInput`, `voiceReplies` false |
-| Intro | `introVisible`, `introCaption` 0…4, `introProgress` 0…1 |
 | Tour | `tourVisible`, `tourStep` hear, `tourCompleted` set, `tourStatus` "waiting for you...", `musicOn` true, `interviewBubbles` [], `interviewIndex`, `interviewFinished`, `interviewSpeaking`, `interviewTyped`, `heldControl`, `heldOption` |
 | Home | `agents` [], `selectedAgentID` "suggestions", `homeRoute`, `profileOpen`, `previewArtifact`, `sidebarCollapsed`, `homeSearch`, `showShortcutsPopover`, `modal`, `suggestionIndex`, `acceptedSuggestions`, `chatDraft` |
 | Top-right | `stackIDs` [], `stackCollapsed`, `toastAgentID`, `toastHistoryOpen` |
@@ -69,21 +68,12 @@ then apply "-scene <name>" if present (QA)
 6. Microphone **Allow** → OS prompt → (granted or not) advance → permission(accessibility).
 7. Accessibility **Open** → open OS accessibility settings + show drag helper + poll trust every 1 s (auto-advance when trusted). Second press (**Continue**) advances manually. Helper `✕` skips.
 8. Screen **Open** → if already allowed advance; else request + open the pane; **Continue** advances.
-9. → allSet. **Meet HeyDecent** → notch idle, phase intro, `startIntro()`.
+9. → allSet. **Meet HeyDecent** → notch idle, `startTour()` (the founder video and "show you around" card were removed).
 Any card: `✕` / "Skip this step" = advance; "Start setup over" = beginOnboarding.
 
 ## 4. Intro (15 s)
 
-```
-startIntro():
-  generation += 1; caption 0; progress 0; show intro panel (follows pointer)
-  every 0.1 s: progress += 1/150; caption = floor(progress × 5)
-  at 6 s spawn "shippy" (into agents + stack, unread)
-  at 9 s spawn "research-buddy"
-  at 15 s or Skip → finishIntro():
-     hide card; ensure both spawned; notch card showAround; after 0.6 s showToast("shippy")
-Show me → toast hidden, notch idle, startTour()
-```
+*(The founder intro video was removed: Meet HeyDecent starts the tour directly.)*
 
 ## 5. Tour
 
@@ -168,7 +158,7 @@ Listen to modifier-change events both locally and globally:
 | Show in screen recordings | every window's capture sharing on/off (Windows: `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`) |
 | Quick peek | enables hover-to-peek; off → hover does nothing, click opens Home |
 | Cursor color / Hide | companion cursor color / visibility |
-| Replay the welcome tour | close Home, phase intro, startIntro() (keeps existing Buddies) |
+| Replay the welcome tour | close Home, startTour() (keeps existing Buddies) |
 | Log out | clear onboardingCompleted, close Home, after 0.4 s beginOnboarding() |
 | Quit | terminate |
 | Check for updates | state 1 for 1.4 s → 2 ("You're up to date.") → 0 after 3 s |
@@ -182,7 +172,6 @@ Every frame:
 1. For each interactive panel set "ignore mouse" = pointer not inside its interactive rects (notch shape rect; stack + toast rects; onboarding card rect).
 2. Only allow the notch panel to take keyboard focus in Home / text mode.
 3. Update the companion cursor (follow / flight / ink).
-4. Move the intro card toward the pointer (unless hovered).
 5. Hover-to-peek logic (05 § 9).
 6. Every 4th frame: recompute `voiceLevels`; if no real mic, simulate `micLevel` (random 0.25–0.85 while listening / on the hear step / mic test, else decays to 0).
 

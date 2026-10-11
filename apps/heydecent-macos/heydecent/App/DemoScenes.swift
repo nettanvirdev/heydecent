@@ -5,7 +5,7 @@ import AppKit
 enum DemoScenes {
     static let all = [
         "welcome", "hello",
-        "live", "perm-mic", "perm-ax", "perm-screen", "allset", "intro", "around",
+        "live", "perm-mic", "perm-ax", "perm-screen", "allset",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
         "main", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
         "home", "chat", "preview", "profile", "shippy",
@@ -95,15 +95,6 @@ enum DemoScenes {
         case "perm-ax": setup(.permission(.accessibility))
         case "perm-screen": setup(.permission(.screen))
         case "allset": setup(.allSet)
-        case "intro":
-            leaveOnboarding()
-            app.phase = .intro
-            app.startIntro()
-        case "around":
-            leaveOnboarding()
-            app.phase = .intro
-            app.startIntro()
-            app.skipIntro()
         case "tour1": tour(.hear)
         case "tour2": tour(.talk)
         case "tour3": tour(.curious)

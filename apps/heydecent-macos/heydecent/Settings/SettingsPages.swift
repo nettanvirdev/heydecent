@@ -145,8 +145,8 @@ struct GeneralPage: View {
 
     private var replayTourSubtitle: String {
         Features.buddies
-            ? "Watch the intro video again, then redo the hands-on tour and the interview. \(Brand.name) makes three new \(Brand.agents) from your answers; the ones you have stay."
-            : "Watch the intro video again, then redo the hands-on tour."
+            ? "Redo the hands-on tour and the interview. \(Brand.name) makes three new \(Brand.agents) from your answers; the ones you have stay."
+            : "Redo the hands-on tour: talking, drawing, circling and typing."
     }
 
     private func linkRow(_ title: String, _ subtitle: String?, action: @escaping () -> Void) -> some View {

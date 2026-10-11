@@ -126,7 +126,7 @@ private struct NotchBody: View {
         let ear = NotchLayout.earRadius
         switch mode {
         case .card(let card):
-            let s = card == .showAround ? CGSize(width: 460, height: 166) : CGSize(width: 420, height: 202)
+            let s = CGSize(width: 420, height: 202)
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
@@ -168,7 +168,7 @@ private struct NotchBody: View {
             IdleNotchContent(metrics: metrics)
                 .frame(width: size.width, height: size.height)
         case .card(let card):
-            let s = card == .showAround ? CGSize(width: 460, height: 166) : CGSize(width: 420, height: 202)
+            let s = CGSize(width: 420, height: 202)
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
@@ -332,10 +332,6 @@ private struct NotchCardView: View {
                 case .allSet:
                     cardBody(title: "All set.", subtitle: "Turn your sound on and tap the button below.", button: "Meet \(Brand.name)", topPadding: 58) {
                         app.meet()
-                    }
-                case .showAround:
-                    cardBody(title: "Okay, let me show you around", subtitle: "I'm sorry my CEO yaps so much.", button: "Show me", icon: "play.fill", topPadding: 42) {
-                        app.showMeAround()
                     }
                 }
                 Spacer(minLength: 0)

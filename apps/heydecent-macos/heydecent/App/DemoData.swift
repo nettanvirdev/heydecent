@@ -186,19 +186,4 @@ enum DemoData {
         ]
     }
 
-    static var introCaptions: [String] {
-        Features.buddies ? [
-            "(=^·^=) good morning! today's to-do list doesn't stand a chance.",
-            "hi, i'm the founder. thanks for giving this little buddy a home.",
-            "it lives in your notch and listens while you hold two keys.",
-            "it can see your screen, point at things, and draw on it.",
-            "and while we talk, it's already spinning up a few helpers for you.",
-        ] : [
-            "(=^·^=) good morning! today's to-do list doesn't stand a chance.",
-            "hi, i'm the founder. thanks for giving this little buddy a home.",
-            "it lives in your notch and listens while you hold two keys.",
-            "it can see your screen, point at things, and draw on it.",
-            "and when you'd rather type, double-tap control and just ask.",
-        ]
-    }
 }

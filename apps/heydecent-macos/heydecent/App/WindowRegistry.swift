@@ -58,11 +58,8 @@ enum NotchLayout {
             if app.voice != .idle { return CGSize(width: n.width + 158, height: n.height) }
             if app.phase == .main, app.unreadCount > 0 { return CGSize(width: n.width + 70, height: n.height) }
             return n
-        case .card(let card):
-            switch card {
-            case .showAround: return CGSize(width: 460, height: 166)
-            default: return CGSize(width: 420, height: 202)
-            }
+        case .card:
+            return CGSize(width: 420, height: 202)
         case .textMode: return CGSize(width: 406, height: max(93, n.height + 60))
         case .peek: return CGSize(width: 440, height: 477)
         case .home: return CGSize(width: homeBody.width, height: n.height + homeBody.height)
@@ -88,7 +85,6 @@ final class WindowRegistry {
     private var overlayPanel: FloatingPanel!
     private var topRightPanel: FloatingPanel!
     private var onboardingPanel: FloatingPanel!
-    private var introPanel: FloatingPanel!
     private var helperPanel: FloatingPanel!
     private var timer: Timer?
     private var hoverStart: TimeInterval?
@@ -98,7 +94,6 @@ final class WindowRegistry {
 
     static let topRightSize = CGSize(width: 340, height: 760)
     static let onboardingSize = CGSize(width: 900, height: 760)
-    static let introSize = CGSize(width: 380, height: 280)
     static let helperSize = CGSize(width: 440, height: 160)
 
     private var screenFrame: NSRect { metrics.screen.frame }
@@ -139,9 +134,6 @@ final class WindowRegistry {
         let visible = metrics.screen.visibleFrame
         onboardingPanel.setFrame(NSRect(x: visible.midX - ob.width / 2, y: visible.midY - ob.height / 2 + 10, width: ob.width, height: ob.height), display: true)
 
-        // Founder intro card
-        introPanel = FloatingPanel(frame: NSRect(origin: .zero, size: Self.introSize), level: .statusBar)
-        introPanel.contentView = host(IntroVideoView())
 
         // "Drag me into the list" helper
         helperPanel = FloatingPanel(frame: NSRect(origin: .zero, size: Self.helperSize), level: NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2))
@@ -181,7 +173,7 @@ final class WindowRegistry {
     }
 
     func applySharing(_ visible: Bool) {
-        for panel in [notchPanel, overlayPanel, topRightPanel, onboardingPanel, introPanel, helperPanel] {
+        for panel in [notchPanel, overlayPanel, topRightPanel, onboardingPanel, helperPanel] {
             panel?.sharingType = visible ? .readOnly : .none
         }
     }
@@ -199,41 +191,6 @@ final class WindowRegistry {
 
     func hideOnboarding() {
         onboardingPanel.orderOut(nil)
-    }
-
-    func showIntro() {
-        introPanel.setFrame(NSRect(origin: introTargetOrigin(), size: Self.introSize), display: true)
-        introPanel.orderFrontRegardless()
-    }
-
-    /// The intro card rides along just below-right of the pointer, under the companion cursor.
-    private func introTargetOrigin() -> CGPoint {
-        let mouse = NSEvent.mouseLocation
-        let s = Self.introSize
-        // Top-left corner = where the companion cursor normally sits (pointer + follow offset).
-        let offset = CursorModel.shared.followOffset
-        var origin = CGPoint(x: mouse.x + offset.x, y: mouse.y - offset.y - s.height)
-        let v = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame ?? metrics.screen.visibleFrame
-        origin.x = min(max(v.minX + 12, origin.x), v.maxX - s.width - 12)
-        origin.y = min(max(v.minY + 12, origin.y), v.maxY - s.height - 12)
-        return origin
-    }
-
-    private func followCursorWithIntro() {
-        guard introPanel.isVisible else { return }
-        // Hold still once the pointer reaches the card so Skip stays clickable.
-        if introPanel.frame.insetBy(dx: 0, dy: 26).offsetBy(dx: 0, dy: -13).contains(NSEvent.mouseLocation) { return }
-        let target = introTargetOrigin()
-        let current = introPanel.frame.origin
-        let k: CGFloat = 0.2
-        let next = CGPoint(x: current.x + (target.x - current.x) * k, y: current.y + (target.y - current.y) * k)
-        if abs(next.x - current.x) > 0.3 || abs(next.y - current.y) > 0.3 {
-            introPanel.setFrameOrigin(next)
-        }
-    }
-
-    func hideIntro() {
-        introPanel.orderOut(nil)
     }
 
     func showAccessibilityHelper(attempt: Int = 0) {
@@ -365,7 +322,6 @@ final class WindowRegistry {
             CursorModel.shared.update(mouse: toOverlay(mouse))
         }
 
-        followCursorWithIntro()
         updatePeek(mouse: mouse)
         app.tick()
     }

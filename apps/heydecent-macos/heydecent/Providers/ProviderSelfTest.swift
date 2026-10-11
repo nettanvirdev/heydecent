@@ -422,8 +422,8 @@ enum ProviderSelfTest {
                    v1 == .valid && v2 == .invalid("ElevenLabs rejected that key.") && v3 == .validRestricted("Text to speech only"), "\(v1) / \(v2) / \(v3)") && ok
 
         let voices = await ElevenLabsProvider.voices(key: "sk_mock", session: MockAPI.session)
-        ok = check("elevenlabs mock: voices = American premade + own clone, built-ins first",
-                   voices.count == 11 && voices.prefix(10).map(\.id) == p.builtInVoices.map(\.id) && voices.last?.name == "My Voice"
+        ok = check("elevenlabs mock: voices = free American premade only (no clones), built-ins first",
+                   voices.count == 10 && voices.map(\.id) == p.builtInVoices.map(\.id) && !voices.contains { $0.name == "My Voice" }
                    && !voices.contains { $0.name.hasPrefix("George") }, "\(voices.count) voices") && ok
         let fallback = await ElevenLabsProvider.voices(key: "restricted-key", session: MockAPI.session)
         ok = check("elevenlabs mock: voices fall back to built-ins on error", fallback.map(\.id) == p.builtInVoices.map(\.id)) && ok

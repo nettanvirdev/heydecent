@@ -5,7 +5,8 @@ import Foundation
 /// pipeline pick it up automatically.
 enum ProviderCatalog {
     static let brains: [any LLMProvider] = [AnthropicProvider()]
-    static let voices: [any TTSProvider] = [ElevenLabsProvider(), AppleVoiceProvider()]
+    /// ElevenLabs only: the built-in Mac voices sounded too robotic to ship (`AppleVoiceProvider` stays for self-tests).
+    static let voices: [any TTSProvider] = [ElevenLabsProvider()]
     static let ears: [any STTProvider] = [AppleSpeechProvider()]
 
     static func brain(_ id: ProviderID) -> (any LLMProvider)? { brains.first { $0.info.id == id } }
@@ -85,15 +86,14 @@ final class ProviderSettings {
         return provider.models.first { $0.id == id } ?? provider.models.first { $0.id == provider.defaultModelID } ?? provider.models[0]
     }
 
-    /// The voice the user picked. A keyed voice with no key falls back to the first on-device voice
-    /// (unless mocks are forced, so the cloud path can be exercised without a key).
-    var voice: any TTSProvider {
-        let picked = ProviderCatalog.voice(voiceID) ?? ProviderCatalog.voices[0]
-        if picked.info.needsKey, !KeyStore.shared.hasKey(picked.info.id), !forceMock,
-           let local = ProviderCatalog.voices.first(where: { !$0.info.needsKey }) {
-            return local
-        }
-        return picked
+    /// The voice provider the user picked.
+    var voice: any TTSProvider { ProviderCatalog.voice(voiceID) ?? ProviderCatalog.voices[0] }
+
+    /// True when the voice can actually be used: it has a key (or needs none), or mocks are forced.
+    /// Without one, replies show as text in the bubble instead of being spoken.
+    var voiceAvailable: Bool {
+        let v = voice
+        return !v.info.needsKey || forceMock || KeyStore.shared.hasKey(v.info.id)
     }
 
     func voiceChoice(for provider: any TTSProvider) -> String {

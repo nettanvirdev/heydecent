@@ -45,7 +45,8 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
         return await Self.voices(key: key, session: HTTP.session)
     }
 
-    /// American voices on the account (premade + the user's own), or the built-ins on any failure.
+    /// ElevenLabs' free default ("premade") American voices, or the built-ins on any failure.
+    /// Library and cloned voices are left out: free plans can't use them through the API.
     static func voices(key: String, session: URLSession) async -> [TTSVoice] {
         var r = URLRequest(url: URL(string: "https://api.elevenlabs.io/v2/voices?page_size=100")!)
         r.timeoutInterval = 15
@@ -59,7 +60,8 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
         for v in list {
             guard let id = v["voice_id"] as? String, let rawName = v["name"] as? String else { continue }
             let labels = v["labels"] as? [String: Any] ?? [:]
-            guard (labels["accent"] as? String)?.lowercased().contains("american") == true else { continue }
+            guard (labels["accent"] as? String)?.lowercased().contains("american") == true,
+                  (v["category"] as? String ?? "premade") == "premade" else { continue }
             if let known = builtIn.first(where: { $0.id == id }) { out.append(known); continue }
             // Premade names look like "Bella - Professional, Bright, Warm".
             let pieces = rawName.components(separatedBy: " - ")

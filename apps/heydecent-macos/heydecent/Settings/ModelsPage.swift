@@ -37,7 +37,9 @@ struct ModelsPage: View {
 
         // Voice
         SectionLabel(text: "Voice").padding(.top, 8)
-        ProviderPicker(options: ProviderCatalog.voices.map(\.info), selection: $settings.voiceID)
+        if ProviderCatalog.voices.count > 1 {
+            ProviderPicker(options: ProviderCatalog.voices.map(\.info), selection: $settings.voiceID)
+        }
         let voiceProvider = ProviderCatalog.voice(settings.voiceID) ?? ProviderCatalog.voices[0]
         if voiceProvider.models.count > 1 {
             LazyVGrid(columns: Self.columns(3), spacing: 10) {
@@ -51,7 +53,7 @@ struct ModelsPage: View {
             }
         }
         if voiceProvider.info.needsKey, !keys.hasKey(voiceProvider.info.id), !settings.forceMock {
-            Footnote(text: "No \(voiceProvider.info.name) key yet, so \(Brand.name) speaks with a Mac voice for now. Add one below.")
+            Footnote(text: "No \(voiceProvider.info.name) key yet, so replies show as text for now. Add one below.")
         } else {
             Footnote(text: "Pick the voice itself in Settings → Voice.")
         }
@@ -292,7 +294,7 @@ private struct KeyRow: View {
     private var missingText: String {
         switch info.role {
         case .brain: "Not set. Using demo replies."
-        case .voice: "Not set. Using Mac voices."
+        case .voice: "Not set. Replies show as text."
         case .ears: "Not set."
         }
     }
@@ -345,7 +347,7 @@ private struct KeyRow: View {
             self.error = error.localizedDescription
             return
         }
-        // A new voice key is a clear "use this voice": switch to it if Mac voices were picked,
+        // A new voice key is a clear "use this voice": switch to it if another voice was picked,
         // and say so when the voice that actually speaks changes.
         if info.role == .voice {
             if settings.voiceID != info.id { settings.voiceID = info.id }

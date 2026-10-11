@@ -76,7 +76,6 @@ final class Brain {
         }
         prepareEars()
         ScreenCapture.warmUp()
-        AppleVoiceProvider.warmUp()
         if KeyStore.shared.saved.contains(where: { ProviderCatalog.voice($0)?.info.needsKey == true }) { restoreVoiceChecks() }
     }
 
@@ -379,11 +378,11 @@ final class Brain {
         let id = utteranceCounter
         utterances[id] = (seg.display, max(1, seg.spoken.count))
         let audio: AsyncThrowingStream<TTSChunk, Error>
-        if speakAloud, !seg.spoken.isEmpty {
+        if speakAloud, !seg.spoken.isEmpty, canSpeak {
             audio = synthesize(seg.spoken)
         } else {
             // Silent: reveal at a reading pace instead of a voice.
-            audio = Self.silence(seconds: speakAloud ? 0.15 : min(4, 0.18 + Double(seg.display.split(separator: " ").count) * 0.07))
+            audio = Self.silence(seconds: speakAloud && canSpeak ? 0.15 : Self.readingTime(seg.display))
         }
         SpeechPlayer.shared.play(id: id, text: seg.spoken.isEmpty ? seg.display : seg.spoken, audio: audio)
     }
@@ -434,7 +433,18 @@ final class Brain {
         CursorModel.shared.draw(around: center, radius: CGSize(width: r * 1.15, height: r * 0.85), label: label)
     }
 
-    /// Voice audio for one segment, with a fallback to the Mac voice if the cloud voice fails
+    /// The voice can speak right now (has a key and isn't known to be failing for it).
+    private var canSpeak: Bool {
+        let voice = settings.voice
+        return settings.voiceAvailable && !voiceIsBroken(voice.info.id, key: settings.key(for: voice.info.id))
+    }
+
+    /// How long a piece of text takes to read, for revealing it without a voice.
+    private static func readingTime(_ text: String) -> Double {
+        min(4, 0.18 + Double(text.split(separator: " ").count) * 0.07)
+    }
+
+    /// Voice audio for one segment. If the cloud voice fails before any sound (bad key, no credits,
     /// before producing any sound (no key, out of credits, offline…).
     /// Cloud voices that failed for an account reason (bad key, no credits, blocked), remembered
     /// by a fingerprint of the key (never the key itself) so we stop asking until the key changes.
@@ -461,6 +471,12 @@ final class Brain {
         }
     }
 
+    /// Forget a remembered failure so the next sentence tries the cloud voice again.
+    func retryVoice(_ id: ProviderID) {
+        if let key = KeyStore.shared.key(for: id) { brokenVoices[Self.fingerprint(id, key)] = nil }
+        KeyStore.shared.checks[id] = nil
+    }
+
     private func markVoiceBroken(_ id: ProviderID, key: String?, error: Error) {
         guard let key, let e = error as? ProviderError else { return }
         switch e {
@@ -474,15 +490,13 @@ final class Brain {
     }
 
     private func synthesize(_ text: String) -> AsyncThrowingStream<TTSChunk, Error> {
-        let fallback = AppleVoiceProvider()
-        var voice = settings.voice
-        if voiceIsBroken(voice.info.id, key: settings.key(for: voice.info.id)) { voice = fallback }
+        let voice = settings.voice
         let key = settings.key(for: voice.info.id)
         let voiceID = settings.voiceChoice(for: voice)
         let modelID = settings.voiceModel(for: voice).id
         let speed = settings.speechSpeed
         let gate = synthGate
-        let fallbackVoice = settings.voiceChoice(for: fallback)
+        let pause = Self.readingTime(text)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 await gate.acquire()
@@ -496,20 +510,16 @@ final class Brain {
                     continuation.finish()
                 } catch {
                     if Task.isCancelled { continuation.finish(); return }
-                    guard !gotAudio, voice.info.id != fallback.info.id else {
+                    guard !gotAudio else {
                         continuation.finish(throwing: error)
                         return
                     }
+                    // No sound at all: remember why (shown in Settings) and let the text read at its own pace.
                     await MainActor.run { Brain.shared.markVoiceBroken(voice.info.id, key: key, error: error) }
-                    print("voice: \(voice.info.name) failed (\(error)); using the Mac voice")
-                    do {
-                        for try await chunk in fallback.synthesize(text, voiceID: fallbackVoice, modelID: fallback.defaultModelID, speed: speed, key: nil) {
-                            continuation.yield(chunk)
-                        }
-                        continuation.finish()
-                    } catch {
-                        continuation.finish(throwing: error)
-                    }
+                    print("voice: \(voice.info.name) failed (\(error)); showing text only")
+                    let rate = 24_000.0
+                    continuation.yield(TTSChunk(pcm: Data(count: Int(rate * pause) * 2), sampleRate: rate))
+                    continuation.finish()
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

@@ -261,7 +261,7 @@ private struct WhatsNewModal: View {
             ]
         }
         return [
-            (Brand.version, "Today", ["Bring your own keys: Claude for the brain, ElevenLabs or Mac voices", "Speech recognition runs on your Mac", "Dictate anywhere with control + fn"]),
+            (Brand.version, "Today", ["Bring your own keys: Claude for the brain, ElevenLabs for the voice", "Speech recognition runs on your Mac", "Dictate anywhere with control + fn"]),
             ("0.9.0", "Last week", ["Circle anything and ask about it", "Voice speed control", "Text mode with a double-tap of control"]),
         ]
     }

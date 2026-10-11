@@ -250,7 +250,7 @@ struct VoicePage: View {
     /// ElevenLabs only renders roughly this range; faster/slower picks play at the nearest limit.
     private static let elevenLabsSpeeds: ClosedRange<Double> = 0.7...1.2
 
-    /// The provider that actually speaks (a keyed voice without a key falls back to Mac voices).
+    /// The voice provider (ElevenLabs).
     private var provider: any TTSProvider { settings.voice }
     private var isElevenLabs: Bool { provider.info.id == .elevenLabs }
 
@@ -295,6 +295,25 @@ struct VoicePage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if !settings.voiceAvailable {
+                SettingsRow(title: "Add your \(provider.info.name) key to hear \(Brand.name)",
+                            subtitle: "Until then, replies show as text next to the cursor. Free \(provider.info.name) accounts work with these voices.") {
+                    Button("Add key") { AppState.shared.homeRoute = .settings(.models) }
+                        .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
+                }
+            } else if provider.info.needsKey, case .invalid(let message)? = KeyStore.shared.checks[provider.info.id] {
+
+                SettingsRow(title: "\(provider.info.name) can't speak right now",
+                            subtitle: "\(message.prefix(1).uppercased() + message.dropFirst()). Until this works, replies show as text.",
+                            titleColor: Theme.destructive) {
+                    Button("Try again") {
+                        Brain.shared.retryVoice(provider.info.id)
+                        let name = voices.first { $0.id == settings.voiceChoice(for: provider) }?.name ?? provider.info.name
+                        VoicePreview.play("hi! i'm \(name.lowercased()) (ˆ▽ˆ)")
+                    }
+                    .buttonStyle(WhitePillButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 11))
+                }
+            }
         }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
             ForEach(voices) { voice in
@@ -338,18 +357,6 @@ struct VoicePage: View {
         }
         Footnote(text: "Tap a voice to hear it. The pick applies to future spoken replies.")
 
-        if !provider.info.needsKey {
-            SettingsGroup {
-                Button { AppleVoiceProvider.openVoiceSettings() } label: {
-                    SettingsRow(title: "Get better voices", subtitle: "Premium and Enhanced Mac voices sound far more natural than the standard ones. Download them in System Settings, then pick one here.") {
-                        LinkArrow()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 8)
-        }
     }
 
     private var sourceTitle: String {

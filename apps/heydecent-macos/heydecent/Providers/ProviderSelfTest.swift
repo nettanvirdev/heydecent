@@ -394,8 +394,8 @@ enum ProviderSelfTest {
 
         let body = MockAPI.captured(path: "/stream/with-timestamps").last
         let url = body?.url.absoluteString ?? ""
-        ok = check("elevenlabs request: URL, header, body", url.hasSuffix("/v1/text-to-speech/cgSgspJ2msm6clMCkdW9/stream/with-timestamps?output_format=pcm_24000")
-                   && body?.headers["xi-api-key"] == "mock-key" && body?.json?["model_id"] as? String == "eleven_flash_v2"
+        ok = check("elevenlabs request: URL, header, body", url.hasSuffix("/v1/text-to-speech/\(p.defaultVoiceID)/stream/with-timestamps?output_format=pcm_24000")
+                   && body?.headers["xi-api-key"] == "mock-key" && body?.json?["model_id"] as? String == p.defaultModelID
                    && body?.json?["text"] as? String == text, url) && ok
 
         MockAPI.clearCaptured()
@@ -423,10 +423,10 @@ enum ProviderSelfTest {
 
         let voices = await ElevenLabsProvider.voices(key: "sk_mock", session: MockAPI.session)
         ok = check("elevenlabs mock: voices = free American premade only (no clones), built-ins first",
-                   voices.count == 10 && voices.map(\.id) == p.builtInVoices.map(\.id) && !voices.contains { $0.name == "My Voice" }
+                   voices.count == 10 && voices.map(\.id) == ElevenLabsProvider.freeDefaults.map(\.id) && !voices.contains { $0.name == "My Voice" }
                    && !voices.contains { $0.name.hasPrefix("George") }, "\(voices.count) voices") && ok
         let fallback = await ElevenLabsProvider.voices(key: "restricted-key", session: MockAPI.session)
-        ok = check("elevenlabs mock: voices fall back to built-ins on error", fallback.map(\.id) == p.builtInVoices.map(\.id)) && ok
+        ok = check("elevenlabs mock: voices fall back to built-ins on error", fallback.map(\.id) == ElevenLabsProvider.freeDefaults.map(\.id)) && ok
         ok = check("elevenlabs: voices(key: nil) = built-ins", await p.voices(key: nil).map(\.id) == p.builtInVoices.map(\.id)) && ok
 
         // Cancel mid-stream.

@@ -16,14 +16,22 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
 
     var models: [TTSModel] {
         [
-            TTSModel(id: "eleven_flash_v2", name: "Flash v2", detail: "English only. Fastest."),
-            TTSModel(id: "eleven_flash_v2_5", name: "Flash v2.5", detail: "32 languages. Fastest."),
-            TTSModel(id: "eleven_v4_turbo", name: "v4 Turbo", detail: "More natural. Still fast."),
+            // v4 Turbo measured as fast as Flash (≈250 ms to first sound, warm) and sounds more natural.
+            TTSModel(id: "eleven_v4_turbo", name: "v4 Turbo", detail: "Most natural. Fast."),
+            TTSModel(id: "eleven_flash_v2", name: "Flash v2", detail: "English only. Fast."),
+            TTSModel(id: "eleven_flash_v2_5", name: "Flash v2.5", detail: "32 languages. Fast."),
         ]
     }
-    var defaultModelID: String { "eleven_flash_v2" }
+    var defaultModelID: String { "eleven_v4_turbo" }
 
+    /// The team's voices (paid plan, so any voice works). More can be added by ID in Settings → Voice.
     static let builtIn: [TTSVoice] = [
+        TTSVoice(id: "yj30vwTGJxSHezdAGsv9", name: "Jessa", detail: "Female"),
+        TTSVoice(id: "WtA85syCrJwasGeHGH2p", name: "Ember", detail: "Female"),
+        TTSVoice(id: "tQ4MEZFJOzsahSEEZtHK", name: "Ivana", detail: "Female"),
+    ]
+    /// ElevenLabs' free default American voices (used before the paid voices; kept for reference/tests).
+    static let freeDefaults: [TTSVoice] = [
         TTSVoice(id: "cgSgspJ2msm6clMCkdW9", name: "Jessica", detail: "Playful, bright, warm"),
         TTSVoice(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", detail: "Reassuring, confident"),
         TTSVoice(id: "FGY2WhTYpPnrIDTdsKH5", name: "Laura", detail: "Quirky, enthusiastic"),
@@ -36,16 +44,16 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
         TTSVoice(id: "nPczCjzI2devNBz1zQrb", name: "Brian", detail: "Deep, comforting"),
     ]
     var builtInVoices: [TTSVoice] { Self.builtIn }
-    var defaultVoiceID: String { "cgSgspJ2msm6clMCkdW9" }
+    var defaultVoiceID: String { "yj30vwTGJxSHezdAGsv9" }
 
     // MARK: Voices
 
+    /// The voices offered in Settings: the built-ins (the user adds more by ID).
     func voices(key: String?) async -> [TTSVoice] {
-        guard let key else { return builtInVoices }
-        return await Self.voices(key: key, session: HTTP.session)
+        builtInVoices
     }
 
-    /// ElevenLabs' free default ("premade") American voices, or the built-ins on any failure.
+    /// ElevenLabs' free default ("premade") American voices on an account, or `freeDefaults` on any failure.
     /// Library and cloned voices are left out: free plans can't use them through the API.
     static func voices(key: String, session: URLSession) async -> [TTSVoice] {
         var r = URLRequest(url: URL(string: "https://api.elevenlabs.io/v2/voices?page_size=100")!)
@@ -54,7 +62,7 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
         guard let (data, response) = try? await session.data(for: r),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let list = HTTP.json(data)?["voices"] as? [[String: Any]]
-        else { return builtIn }
+        else { return freeDefaults }
 
         var out: [TTSVoice] = []
         for v in list {
@@ -62,7 +70,7 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
             let labels = v["labels"] as? [String: Any] ?? [:]
             guard (labels["accent"] as? String)?.lowercased().contains("american") == true,
                   (v["category"] as? String ?? "premade") == "premade" else { continue }
-            if let known = builtIn.first(where: { $0.id == id }) { out.append(known); continue }
+            if let known = freeDefaults.first(where: { $0.id == id }) { out.append(known); continue }
             // Premade names look like "Bella - Professional, Bright, Warm".
             let pieces = rawName.components(separatedBy: " - ")
             let name = pieces[0].trimmingCharacters(in: .whitespaces)
@@ -74,9 +82,9 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
             if detail.isEmpty { detail = (v["category"] as? String) == "premade" ? "American" : "Your voice" }
             out.append(TTSVoice(id: id, name: name.isEmpty ? rawName : name, detail: detail.prefix(1).uppercased() + detail.dropFirst().lowercased()))
         }
-        guard !out.isEmpty else { return builtIn }
+        guard !out.isEmpty else { return freeDefaults }
         // Built-ins first in our order, then the rest as the API listed them.
-        let order = Dictionary(uniqueKeysWithValues: builtIn.enumerated().map { ($1.id, $0) })
+        let order = Dictionary(uniqueKeysWithValues: freeDefaults.enumerated().map { ($1.id, $0) })
         return out.enumerated().sorted { a, b in
             (order[a.element.id] ?? 1000 + a.offset) < (order[b.element.id] ?? 1000 + b.offset)
         }.map(\.element)
@@ -253,6 +261,22 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
     // MARK: Key check & preconnect
 
     func validate(key: String) async -> KeyCheck { await Self.validate(key: key, session: HTTP.session) }
+
+    /// Looks up a voice by ID (name and a short description), or nil if the key can't see it.
+    static func lookUpVoice(id: String, key: String?, session: URLSession = HTTP.session) async -> TTSVoice? {
+        guard let key, let url = URL(string: "https://api.elevenlabs.io/v1/voices/\(id)") else { return nil }
+        var r = URLRequest(url: url)
+        r.timeoutInterval = 10
+        r.setValue(key, forHTTPHeaderField: "xi-api-key")
+        guard let (data, response) = try? await session.data(for: r),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let json = HTTP.json(data), let rawName = json["name"] as? String else { return nil }
+        let labels = json["labels"] as? [String: Any] ?? [:]
+        let name = rawName.components(separatedBy: " - ")[0].trimmingCharacters(in: .whitespaces)
+        let detail = [labels["gender"], labels["accent"], labels["descriptive"]].compactMap { $0 as? String }
+            .map { $0.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: ", ")
+        return TTSVoice(id: id, name: name.isEmpty ? rawName : name, detail: detail.isEmpty ? "Custom" : detail)
+    }
 
     static func validate(key: String, session: URLSession) async -> KeyCheck {
         var r = URLRequest(url: URL(string: "https://api.elevenlabs.io/v1/user")!)

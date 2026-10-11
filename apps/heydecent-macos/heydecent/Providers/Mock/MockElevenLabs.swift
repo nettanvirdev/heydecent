@@ -34,6 +34,13 @@ nonisolated enum MockElevenLabs {
             } else {
                 c.json(200, ["voices": voices(), "has_more": false, "total_count": voices().count])
             }
+        case "GET" where path.hasPrefix("/v1/voices/"):
+            let id = path.components(separatedBy: "/").last ?? ""
+            if let voice = voices().first(where: { $0["voice_id"] as? String == id }) {
+                c.json(200, voice)
+            } else {
+                detail(c, 404, ["status": "voice_not_found", "message": "A voice with the voice_id \(id) was not found."])
+            }
         case "GET" where path == "/v1/models":
             c.json(200, modelIDs.map { ["model_id": $0, "name": $0, "can_do_text_to_speech": true] })
         case "POST" where path.hasPrefix("/v1/text-to-speech/") && path.hasSuffix("/stream/with-timestamps"):
@@ -47,9 +54,14 @@ nonisolated enum MockElevenLabs {
     }
 
     private static func voices() -> [[String: Any]] {
-        var list: [[String: Any]] = ElevenLabsProvider.builtIn.map { v in
+        var list: [[String: Any]] = ElevenLabsProvider.freeDefaults.map { v in
             ["voice_id": v.id, "name": "\(v.name) - \(v.detail)", "category": "premade",
              "labels": ["accent": "american", "language": "en", "descriptive": v.detail.lowercased()]]
+        }
+        // The team's own voices (paid plan library voices).
+        list += ElevenLabsProvider.builtIn.map { v in
+            ["voice_id": v.id, "name": v.name, "category": "professional",
+             "labels": ["accent": "american", "gender": "female", "language": "en"]]
         }
         // A non-American premade voice (filtered out by the client) and a user clone (kept).
         list.append(["voice_id": "JBFqnCBsd6RMkjVDRZzb", "name": "George - Warm, Captivating Storyteller", "category": "premade",

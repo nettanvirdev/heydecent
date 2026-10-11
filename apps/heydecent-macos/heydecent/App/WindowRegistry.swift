@@ -50,6 +50,8 @@ enum NotchLayout {
     static let canvasWidth: CGFloat = 1000
     static let homeBody = CGSize(width: 874, height: 560)
     static let earRadius: CGFloat = 6
+    /// The hover panel: Buddies and their files, or (without Buddies) recent questions.
+    static var peekSize: CGSize { Features.buddies ? CGSize(width: 440, height: 477) : CGSize(width: 420, height: 318) }
 
     static func shapeSize(_ app: AppState, _ m: NotchMetrics) -> CGSize {
         let n = m.size
@@ -61,7 +63,7 @@ enum NotchLayout {
         case .card:
             return CGSize(width: 420, height: 202)
         case .textMode: return CGSize(width: 406, height: max(93, n.height + 60))
-        case .peek: return CGSize(width: 440, height: 477)
+        case .peek: return peekSize
         case .home: return CGSize(width: homeBody.width, height: n.height + homeBody.height)
         }
     }
@@ -333,8 +335,7 @@ final class WindowRegistry {
     private func updatePeek(mouse: CGPoint) {
         let app = AppState.shared
         let now = ProcessInfo.processInfo.systemUptime
-        // The peek previews Buddies; without them hovering the notch does nothing.
-        guard app.phase == .main, Features.buddies else { return }
+        guard app.phase == .main else { return }
 
         switch app.notchMode {
         case .idle:

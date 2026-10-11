@@ -88,10 +88,11 @@ struct GeneralPage: View {
             SettingsRow(title: "Show in screen recordings", subtitle: "Let screen sharing and recording tools capture \(Brand.name).") {
                 Toggle("", isOn: $app.showInRecordings).toggleStyle(CandyToggleStyle())
             }
-            if Features.buddies {
-                SettingsRow(title: "Quick peek on notch hover", subtitle: "Hovering the notch shows your \(Brand.agents) and their latest files. Turn off to open Home straight away.") {
-                    Toggle("", isOn: $app.quickPeek).toggleStyle(CandyToggleStyle())
-                }
+            SettingsRow(title: "Quick peek on notch hover",
+                        subtitle: Features.buddies
+                            ? "Hovering the notch shows your \(Brand.agents) and their latest files. Turn off to open Home straight away."
+                            : "Hovering the notch shows your recent questions and shortcuts.") {
+                Toggle("", isOn: $app.quickPeek).toggleStyle(CandyToggleStyle())
             }
         }
 
@@ -297,7 +298,7 @@ struct VoicePage: View {
             .buttonStyle(.plain)
             if !settings.voiceAvailable {
                 SettingsRow(title: "Add your \(provider.info.name) key to hear \(Brand.name)",
-                            subtitle: "Until then, replies show as text next to the cursor. Free \(provider.info.name) accounts work with these voices.") {
+                            subtitle: "Until then, replies show as text next to the cursor.") {
                     Button("Add key") { AppState.shared.homeRoute = .settings(.models) }
                         .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
                 }
@@ -316,8 +317,9 @@ struct VoicePage: View {
             }
         }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-            ForEach(voices) { voice in
+            ForEach(settings.voices(for: provider)) { voice in
                 let selected = settings.voiceChoice(for: provider) == voice.id
+                let isCustom = !provider.builtInVoices.contains { $0.id == voice.id }
                 let look = VoiceLook(voiceID: voice.id)
                 Button {
                     settings.voiceChoices[provider.info.id] = voice.id
@@ -349,13 +351,28 @@ struct VoicePage: View {
                     .help(voice.detail.isEmpty ? voice.name : "\(voice.name) · \(voice.detail)")
                 }
                 .buttonStyle(.plain)
+                .overlay(alignment: .topLeading) {
+                    if isCustom {
+                        Button { settings.removeCustomVoice(voice.id, from: provider) } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color(hex: 0x3A3A3C)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(7)
+                        .help("Remove \(voice.name)")
+                    }
+                }
             }
         }
+        AddVoiceRow(provider: provider)
         .task(id: "\(provider.info.id.rawValue)#\(reloadToken)") { await loadVoices() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             reloadToken += 1
         }
-        Footnote(text: "Tap a voice to hear it. The pick applies to future spoken replies.")
+        Footnote(text: "Tap a voice to hear it. The pick applies to future spoken replies. Find voice IDs in \(provider.info.name) → Voices → ⋯ → Copy voice ID.")
 
     }
 
@@ -961,6 +978,80 @@ struct IntegrationsPage: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
             }
+        }
+    }
+}
+
+/// Settings → Voice → add any voice by its ID (paid plans can use any voice).
+private struct AddVoiceRow: View {
+    let provider: any TTSProvider
+    @State private var voiceID = ""
+    @State private var name = ""
+    @State private var adding = false
+    @State private var message: String?
+    private var settings: ProviderSettings { ProviderSettings.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Add a voice")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+            HStack(spacing: 8) {
+                TextField("", text: $voiceID, prompt: Text("Voice ID").foregroundStyle(Theme.textSecondary))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(InsetFieldBackground())
+                    .onSubmit { add() }
+                TextField("", text: $name, prompt: Text("Name (optional)").foregroundStyle(Theme.textSecondary))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(width: 150, height: 30)
+                    .background(InsetFieldBackground())
+                    .onSubmit { add() }
+                Button(adding ? "Adding…" : "Add") { add() }
+                    .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
+                    .disabled(adding || trimmedID.isEmpty)
+            }
+            if let message {
+                Text(message).font(.system(size: 11.5)).foregroundStyle(Theme.textTertiary.opacity(1.3))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GroupBackground())
+        .padding(.top, 4)
+    }
+
+    private var trimmedID: String { voiceID.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func add() {
+        let id = trimmedID
+        guard !id.isEmpty, !adding else { return }
+        guard id.range(of: "^[A-Za-z0-9]{10,40}$", options: .regularExpression) != nil else {
+            message = "That doesn't look like a voice ID (letters and numbers, like yj30vwTGJxSHezdAGsv9)."
+            return
+        }
+        adding = true
+        message = nil
+        let typedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            let found = await ElevenLabsProvider.lookUpVoice(id: id, key: settings.key(for: provider.info.id))
+            var voice = found ?? TTSVoice(id: id, name: typedName.isEmpty ? "Custom voice" : typedName, detail: "Custom")
+            if !typedName.isEmpty { voice.name = typedName }
+            settings.addCustomVoice(voice, to: provider)
+            settings.voiceChoices[provider.info.id] = voice.id
+            message = found == nil
+                ? "Added. Couldn't look up its name with this key, but it'll be used as-is."
+                : "Added \(voice.name)."
+            voiceID = ""
+            name = ""
+            adding = false
+            VoicePreview.play("hi! i'm \(voice.name.lowercased()) (ˆ▽ˆ)")
         }
     }
 }

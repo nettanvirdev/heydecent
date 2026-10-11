@@ -22,6 +22,9 @@ final class Brain {
     private(set) var liveTranscript = ""
     /// The last thing the user said or typed.
     private(set) var lastHeard = ""
+    /// Recent questions and answers, newest first (shown in the notch hover panel).
+    private(set) var recent: [RecentTurn] = []
+    @ObservationIgnored private var replyText = ""
 
     @ObservationIgnored private let relay = AudioRelay()
     @ObservationIgnored private var sessionTask: Task<STTSession?, Never>?
@@ -351,6 +354,9 @@ final class Brain {
             handle([.segment(ReplySegment(display: "hmm, i'm not sure what to say to that.", spoken: "hmm, i'm not sure what to say to that."))])
         }
 
+        recent.insert(RecentTurn(question: text, answer: replyText), at: 0)
+        if recent.count > 20 { recent.removeLast(recent.count - 20) }
+
         // Remember the exchange (text only; screenshots aren't kept).
         history.append(.user(context + "\n\n" + text))
         history.append(.assistant(parser.raw.isEmpty ? "…" : parser.raw))
@@ -366,6 +372,7 @@ final class Brain {
     // MARK: Speaking + bubble
 
     private func beginReply() {
+        replyText = ""
         spokenSoFar = ""
         currentPartial = ""
         utterances = [:]
@@ -374,6 +381,7 @@ final class Brain {
     }
 
     private func enqueue(_ seg: ReplySegment, speakAloud: Bool) {
+        replyText = replyText.isEmpty ? seg.display : replyText + " " + seg.display
         utteranceCounter += 1
         let id = utteranceCounter
         utterances[id] = (seg.display, max(1, seg.spoken.count))
@@ -614,4 +622,12 @@ actor AsyncGate {
             waiters.removeFirst().resume()
         }
     }
+}
+
+/// One question and its answer, for the notch hover panel.
+struct RecentTurn: Identifiable, Equatable {
+    let id = UUID()
+    var question: String
+    var answer: String
+    var date = Date()
 }

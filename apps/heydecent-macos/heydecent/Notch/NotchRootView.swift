@@ -136,7 +136,7 @@ private struct NotchBody: View {
                 .padding(.horizontal, ear)
         case .peek:
             PeekView()
-                .frame(width: 440, height: 477, alignment: .top)
+                .frame(width: NotchLayout.peekSize.width, height: NotchLayout.peekSize.height, alignment: .top)
                 .padding(.horizontal, ear)
         default:
             EmptyView()
@@ -180,7 +180,7 @@ private struct NotchBody: View {
                 .transition(.notchContent)
         case .peek:
             PeekView()
-                .frame(width: 440, height: 477, alignment: .top)
+                .frame(width: NotchLayout.peekSize.width, height: NotchLayout.peekSize.height, alignment: .top)
                 .padding(.horizontal, ear)
                 .transition(.notchContent)
         case .home:

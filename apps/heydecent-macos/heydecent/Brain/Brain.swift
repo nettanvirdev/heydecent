@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CryptoKit
 import SwiftUI
 
 /// What the caller wants to hear back about a turn (used by the tour to tick off steps).
@@ -42,12 +43,26 @@ final class Brain {
 
     private var settings: ProviderSettings { ProviderSettings.shared }
 
+    // Turn timing (printed to stderr; also kept for diagnostics).
+    @ObservationIgnored private var turnStart: Date?
+    @ObservationIgnored private var firstAudioLogged = false
+    private func mark(_ what: String) {
+        guard let t = turnStart else { return }
+        let ms = Int(Date().timeIntervalSince(t) * 1000)
+        FileHandle.standardError.write(Data("turn +\(ms) ms  \(what)\n".utf8))
+    }
+
     // MARK: Setup
 
     func start() {
         let player = SpeechPlayer.shared
         player.onProgress = { [weak self] id, chars in self?.utteranceProgress(id: id, chars: chars) }
         player.onFinished = { [weak self] id in self?.utteranceFinished(id: id) }
+        player.onStarted = { [weak self] _ in
+            guard let self, !self.firstAudioLogged else { return }
+            self.firstAudioLogged = true
+            self.mark("first audio playing")
+        }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated {
@@ -61,6 +76,8 @@ final class Brain {
         }
         prepareEars()
         ScreenCapture.warmUp()
+        AppleVoiceProvider.warmUp()
+        if KeyStore.shared.saved.contains(where: { ProviderCatalog.voice($0)?.info.needsKey == true }) { restoreVoiceChecks() }
     }
 
     /// Downloads/warms the on-device recognizer (first run may fetch the speech model).
@@ -88,9 +105,13 @@ final class Brain {
         let updates = updatesTask
         turnGeneration += 1
         let gen = turnGeneration
+        turnStart = Date()
+        firstAudioLogged = false
+        mark("keys released")
         turnTask = Task { [self] in
             let s = await session?.value
             let text = (await s?.finish() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            mark("transcript: \"\(text)\"")
             relay.detach()
             updates?.cancel()
             guard gen == turnGeneration, !Task.isCancelled else { return }
@@ -116,6 +137,8 @@ final class Brain {
         preconnect()
         lastHeard = text
         let front = lastFrontApp
+        turnStart = Date()
+        firstAudioLogged = false
         turnGeneration += 1
         turnTask = Task { [self] in
             captureTask = Task { await ScreenCapture.grab(frontApp: front) }
@@ -247,6 +270,7 @@ final class Brain {
         captureTask = nil
         var shot: Screenshot?
         if let raw { shot = await ScreenCapture.finalize(raw, loop: loop) }
+        mark(shot.map { "screenshot \($0.pixelWidth)×\($0.pixelHeight), \($0.jpeg.count / 1024) KB" } ?? "no screenshot")
         guard gen == turnGeneration, !Task.isCancelled else { return }
 
         // Request
@@ -278,6 +302,7 @@ final class Brain {
                     }
                     enqueue(seg, speakAloud: speakAloud)
                 case .point(let tag):
+                    mark("point \(tag.label)")
                     if let shot, shot.canPoint {
                         point(at: tag, in: shot)
                         pointed = true
@@ -291,7 +316,9 @@ final class Brain {
             for try await event in brain.stream(request, key: settings.key(for: brain.info.id)) {
                 guard gen == turnGeneration, !Task.isCancelled else { return }
                 switch event {
-                case .text(let t): handle(parser.feed(t))
+                case .text(let t):
+                    if !started, parser.raw.isEmpty { mark("first words from \(model.id)") }
+                    handle(parser.feed(t))
                 case .refusal: refused = true
                 case .done: break
                 }
@@ -396,20 +423,36 @@ final class Brain {
 
     /// Voice audio for one segment, with a fallback to the Mac voice if the cloud voice fails
     /// before producing any sound (no key, out of credits, offline…).
-    /// Cloud voices that failed for an account reason (bad key, no credits, blocked), keyed by the
-    /// key's last characters, so we stop asking until the key changes.
-    @ObservationIgnored private var brokenVoices: [ProviderID: String] = [:]
+    /// Cloud voices that failed for an account reason (bad key, no credits, blocked), remembered
+    /// by a fingerprint of the key (never the key itself) so we stop asking until the key changes.
+    @ObservationIgnored private var brokenVoices: [String: String] = UserDefaults.standard.dictionary(forKey: "voice.broken") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(brokenVoices, forKey: "voice.broken") }
+    }
+
+    private static func fingerprint(_ id: ProviderID, _ key: String) -> String {
+        let digest = SHA256.hash(data: Data((id.rawValue + ":" + key).utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
 
     private func voiceIsBroken(_ id: ProviderID, key: String?) -> Bool {
-        guard let key, let bad = brokenVoices[id] else { return false }
-        return bad == String(key.suffix(8))
+        guard let key else { return false }
+        return brokenVoices[Self.fingerprint(id, key)] != nil
+    }
+
+    /// Shows remembered voice failures in Settings (called at launch).
+    private func restoreVoiceChecks() {
+        for provider in ProviderCatalog.voices where provider.info.needsKey {
+            if let key = KeyStore.shared.key(for: provider.info.id), let message = brokenVoices[Self.fingerprint(provider.info.id, key)] {
+                KeyStore.shared.checks[provider.info.id] = .invalid(message)
+            }
+        }
     }
 
     private func markVoiceBroken(_ id: ProviderID, key: String?, error: Error) {
         guard let key, let e = error as? ProviderError else { return }
         switch e {
         case .unauthorized, .forbidden, .unavailable:
-            brokenVoices[id] = String(key.suffix(8))
+            brokenVoices[Self.fingerprint(id, key)] = e.userMessage
             KeyStore.shared.checks[id] = .invalid(e.userMessage)
             print("voice: \(id.rawValue) disabled for this key: \(e.userMessage)")
         default:
@@ -470,6 +513,8 @@ final class Brain {
     }
 
     private func preconnect() {
+        // Open the output device now; AirPods can take most of a second to start.
+        SpeechPlayer.shared.warmUp()
         let brain = settings.brain
         if let p = brain as? Preconnectable { p.preconnect(key: settings.key(for: brain.info.id)) }
         let voice = settings.voice

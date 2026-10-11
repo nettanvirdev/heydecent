@@ -127,7 +127,7 @@ nonisolated struct ReplyParser {
                 return next
             }
             // First segment: start speaking at a comma once there's a decent chunk.
-            if eager, c == ",", count >= 48, next < text.endIndex, text[next].isWhitespace { return next }
+            if eager, c == ",", count >= 24, next < text.endIndex, text[next].isWhitespace { return next }
             i = next
         }
         return nil

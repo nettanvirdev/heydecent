@@ -37,7 +37,7 @@ nonisolated struct RawCapture: @unchecked Sendable {
 
 enum ScreenCapture {
     /// Longest side of the image sent to the brain. Smaller = faster first word.
-    static let maxSide: CGFloat = 1280
+    static let maxSide: CGFloat = 1024
 
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 

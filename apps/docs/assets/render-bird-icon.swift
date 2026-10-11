@@ -73,9 +73,9 @@ ctx.restoreGState()
 
 // MARK: The bird, drawn in the source icon's 256-px space (y down)
 
-let scale: CGFloat = 2.42
-let birdCenter = CGPoint(x: 141, y: 119)          // bbox center of the bird in source px
-let canvasCenter = CGPoint(x: 512, y: 506)
+let scale: CGFloat = 2.3
+let birdCenter = CGPoint(x: 123.5, y: 144)        // the round body sits dead center; tufts and beak spill out
+let canvasCenter = CGPoint(x: 512, y: 512)
 
 ctx.saveGState()
 ctx.translateBy(x: canvasCenter.x - birdCenter.x * scale, y: canvasCenter.y + birdCenter.y * scale)

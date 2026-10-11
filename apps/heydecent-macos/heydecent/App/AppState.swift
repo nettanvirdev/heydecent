@@ -670,7 +670,8 @@ final class AppState {
     func pushToTalkEnded() {
         guard voice == .listening, !dictationActive else { return }
         let length = CursorModel.shared.endStroke()
-        let loop = length > 140 ? CursorModel.shared.lastDrawnPath : []
+        let path = CursorModel.shared.lastDrawnPath
+        let loop = length > 140 && Self.isLoop(path) ? path : []
         if phase == .main, !micTestActive { MicMonitor.shared.stop() }
 
         if phase == .tour, tourStep == .curious {
@@ -692,6 +693,26 @@ final class AppState {
         if phase == .tour { tourStatus = "thinking..." }
         let step: TourStep? = phase == .tour ? tourStep : nil
         Brain.shared.endListening(loop: loop, tourHint: tourHint(step), observer: turnObserver(step))
+    }
+
+    /// True when a drawn path roughly closes on itself (a circle/loop), not just a sweep of the mouse.
+    static func isLoop(_ path: [CGPoint]) -> Bool {
+        guard path.count > 8, let first = path.first, let last = path.last else { return false }
+        let xs = path.map(\.x), ys = path.map(\.y)
+        let w = (xs.max() ?? 0) - (xs.min() ?? 0), h = (ys.max() ?? 0) - (ys.min() ?? 0)
+        guard min(w, h) > 24 else { return false }  // a line, not a loop
+        // Ends near where it started, relative to its size…
+        if hypot(last.x - first.x, last.y - first.y) < 0.45 * max(w, h) { return true }
+        // …or turns most of the way around its center.
+        let cx = (xs.max()! + xs.min()!) / 2, cy = (ys.max()! + ys.min()!) / 2
+        var total: CGFloat = 0
+        for i in 1..<path.count {
+            let a = atan2(path[i - 1].y - cy, path[i - 1].x - cx), b = atan2(path[i].y - cy, path[i].x - cx)
+            var d = b - a
+            if d > .pi { d -= 2 * .pi } else if d < -.pi { d += 2 * .pi }
+            total += d
+        }
+        return abs(total) > 1.5 * .pi
     }
 
     /// Extra instructions for the brain during the hands-on tour.

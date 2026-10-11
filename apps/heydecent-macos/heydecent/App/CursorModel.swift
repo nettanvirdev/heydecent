@@ -1,0 +1,157 @@
+import AppKit
+import SwiftUI
+
+enum CursorMode: Equatable {
+    case pointer, listening, thinking
+}
+
+/// A drawn annotation: hand-drawn circle + arrow + label pill.
+struct Annotation: Equatable {
+    var center: CGPoint
+    var radius: CGSize
+    var label: String
+    var progress: CGFloat = 0
+}
+
+/// State for the floating companion cursor. Coordinates are local to the overlay
+/// panel (top-left origin, points). Kept separate from AppState because it changes at 60 Hz.
+@Observable
+final class CursorModel {
+    static let shared = CursorModel()
+
+    var position = CGPoint(x: -100, y: -100)
+    var mode: CursorMode = .pointer
+    var bubble = ""
+    var bubbleVisible = false
+    var flightTarget: CGPoint?
+    /// Freehand ink trail: each point remembers when it was drawn so it can fade out.
+    var stroke: [InkPoint] = []
+    /// How long a piece of the trail stays visible.
+    static let inkLifetime: TimeInterval = 0.6
+    var annotation: Annotation?
+
+    /// Offset of the companion from the system pointer.
+    let followOffset = CGPoint(x: 26, y: 24)
+
+    private var recordingStroke = false
+    private var strokeLength: CGFloat = 0
+    /// Pointer position when the drawing finished; moving away from it dismisses the drawing.
+    private var annotationAnchor: CGPoint?
+    private var lastMouse = CGPoint.zero
+    private var annotationGeneration = 0
+    private var sayGeneration = 0
+
+    // MARK: Following
+
+    func update(mouse local: CGPoint) {
+        lastMouse = local
+        if let anchor = annotationAnchor, hypot(local.x - anchor.x, local.y - anchor.y) > 30 {
+            // The user moved on: drop the drawing and let the cursor fly back.
+            clearAnnotation()
+        }
+        let target = flightTarget ?? CGPoint(x: local.x + followOffset.x, y: local.y + followOffset.y)
+        if position.x < -50 {
+            position = target
+            return
+        }
+        let k: CGFloat = flightTarget == nil ? 0.22 : 0.12
+        let dx = target.x - position.x, dy = target.y - position.y
+        // Skip the write (and the redraw it triggers) once the cursor has caught up.
+        if abs(dx) > 0.05 || abs(dy) > 0.05 {
+            position = CGPoint(x: position.x + dx * k, y: position.y + dy * k)
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if recordingStroke {
+            if let last = stroke.last {
+                let d = hypot(local.x - last.point.x, local.y - last.point.y)
+                if d > 2 {
+                    stroke.append(InkPoint(point: local, time: now))
+                    strokeLength += d
+                }
+            } else {
+                stroke.append(InkPoint(point: local, time: now))
+            }
+        }
+        // The trail fades behind the pointer; drop expired points.
+        if let first = stroke.first, now - first.time > Self.inkLifetime {
+            stroke.removeAll { now - $0.time > Self.inkLifetime }
+        }
+    }
+
+    // MARK: Speech bubble
+
+    /// Streams the text word by word. Returns how long streaming takes.
+    @discardableResult
+    func say(_ text: String, hold: Double = 3) -> Double {
+        sayGeneration += 1
+        let gen = sayGeneration
+        let words = text.split(separator: " ").map(String.init)
+        bubble = ""
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { bubbleVisible = true }
+        let step = 0.11
+        for (i, _) in words.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * step) { [self] in
+                guard gen == sayGeneration else { return }
+                bubble = words[0...i].joined(separator: " ")
+            }
+        }
+        let duration = Double(words.count) * step
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + hold) { [self] in
+            guard gen == sayGeneration else { return }
+            withAnimation(.easeOut(duration: 0.3)) { bubbleVisible = false }
+        }
+        return duration
+    }
+
+    // MARK: Freehand stroke (circle-to-ask)
+
+    func beginStroke() {
+        stroke = []
+        strokeLength = 0
+        recordingStroke = true
+    }
+
+    /// Stops recording; the remaining trail fades out on its own. Returns the drawn length in points.
+    func endStroke() -> CGFloat {
+        recordingStroke = false
+        return strokeLength
+    }
+
+    // MARK: Annotation (draw on screen)
+
+    func draw(around center: CGPoint, radius: CGSize, label: String) {
+        annotation = Annotation(center: center, radius: radius, label: label, progress: 0)
+        // Near the right edge, the cursor (and arrow) come in from the left instead.
+        let screenWidth = WindowRegistry.shared.metrics.screen.frame.width
+        let flip = center.x + radius.width + 110 > screenWidth
+        flightTarget = CGPoint(x: flip ? center.x - radius.width - 40 : center.x + radius.width + 18, y: center.y + 6)
+        annotationAnchor = nil
+        annotationGeneration += 1
+        let gen = annotationGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [self] in
+            withAnimation(.easeInOut(duration: 0.9)) { annotation?.progress = 1 }
+        }
+        // Once drawn, the next real mouse movement dismisses it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+            guard gen == annotationGeneration, annotation != nil else { return }
+            annotationAnchor = lastMouse
+        }
+        // Safety net: never leave a drawing up forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [self] in
+            guard gen == annotationGeneration else { return }
+            clearAnnotation()
+        }
+    }
+
+    func clearAnnotation() {
+        flightTarget = nil
+        annotationAnchor = nil
+        guard annotation != nil else { return }
+        withAnimation(.easeOut(duration: 0.3)) { annotation = nil }
+    }
+}
+
+struct InkPoint: Equatable {
+    var point: CGPoint
+    var time: TimeInterval
+}

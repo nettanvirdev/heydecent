@@ -1,0 +1,116 @@
+import AppKit
+
+/// Jump straight to any screen for demos and visual QA:
+/// `open heydecent.app --args -scene home` (see `all` for names).
+enum DemoScenes {
+    static let all = [
+        "welcome", "source", "style", "hello",
+        "live", "perm-mic", "perm-ax", "perm-screen", "allset", "intro", "around",
+        "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
+        "main", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
+        "home", "chat", "preview", "profile", "shippy",
+        "upgrade", "newbuddy", "editcharacter", "shortcuts-popover",
+    ] + SettingsSection.allCases.map { "settings-\($0.rawValue)" }
+
+    static func applyLaunchArguments() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-scene"), i + 1 < args.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { apply(args[i + 1]) }
+        // QA hooks: simulate holding ⌃⌥ for 1.5 s, or a ⌃ double-tap, without real key events.
+        if args.contains("-ptt") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppState.shared.heldControl = true; AppState.shared.heldOption = true; AppState.shared.pushToTalkBegan() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { AppState.shared.heldControl = false; AppState.shared.heldOption = false; AppState.shared.pushToTalkEnded() }
+        }
+        if args.contains("-doubletap") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AppState.shared.controlDoubleTapped() }
+        }
+    }
+
+    static func apply(_ name: String) {
+        let app = AppState.shared
+        let windows = WindowRegistry.shared
+
+        func leaveOnboarding() {
+            app.onboardingVisible = false
+            app.tourVisible = false
+            windows.hideOnboarding()
+        }
+        func main() {
+            leaveOnboarding()
+            app.enterMain(openHome: false)
+        }
+        func setup(_ card: NotchCard) {
+            leaveOnboarding()
+            app.phase = .notchSetup
+            app.notchMode = .card(card)
+        }
+        func tour(_ step: TourStep) {
+            app.startTour()
+            app.tourStep = step
+            if step == .curious { app.startInterview() }
+        }
+
+        switch name {
+        case "welcome": app.beginOnboarding()
+        case "source": app.beginOnboarding(); app.onboardingStep = .source
+        case "style": app.beginOnboarding(); app.onboardingStep = .style
+        case "hello": app.beginOnboarding(); app.onboardingStep = .hello
+        case "live": setup(.liveInNotch)
+        case "perm-mic": setup(.permission(.microphone))
+        case "perm-ax": setup(.permission(.accessibility))
+        case "perm-screen": setup(.permission(.screen))
+        case "allset": setup(.allSet)
+        case "intro":
+            leaveOnboarding()
+            app.phase = .intro
+            app.startIntro()
+        case "around":
+            leaveOnboarding()
+            app.phase = .intro
+            app.startIntro()
+            app.skipIntro()
+        case "tour1": tour(.hear)
+        case "tour2": tour(.talk)
+        case "tour3": tour(.curious)
+        case "tour4": tour(.draw)
+        case "tour5": tour(.circle)
+        case "tour6": tour(.type)
+        case "tour7": tour(.oneMore)
+        case "main": main()
+        case "badge": main()
+        case "listening": main(); app.voice = .listening; CursorModel.shared.mode = .listening
+        case "thinking": main(); app.voice = .thinking; CursorModel.shared.mode = .thinking
+        case "speaking": main(); app.speak("(^_^)v hold control + option and i'll help you with anything")
+        case "textmode": main(); app.openTextMode()
+        case "peek": main(); app.openPeek()
+        case "toast": main(); app.showToast("research-buddy")
+        case "draw-buddies":
+            main()
+            app.after(0.5) { windows.drawDemoAnnotation() }
+        case "draw":
+            main()
+            let frame = windows.metrics.screen.frame
+            CursorModel.shared.draw(around: CGPoint(x: frame.width * 0.3, y: frame.height * 0.45), radius: CGSize(width: 60, height: 40), label: "photos app")
+        case "home": main(); app.openHome(agentID: "suggestions")
+        case "chat": main(); app.openHome(agentID: "research-buddy")
+        case "shippy": main(); app.openHome(agentID: "shippy")
+        case "preview": main(); app.openHome(agentID: "research-buddy"); app.previewArtifact = DemoData.competitorBrief
+        case "profile": main(); app.openHome(agentID: "research-buddy"); app.profileOpen = true
+        case "upgrade": main(); app.openHome(agentID: "suggestions"); app.modal = .upgrade
+        case "newbuddy": main(); app.openHome(agentID: "suggestions"); app.modal = .newBuddy
+        case "editcharacter": main(); app.openHome(agentID: "research-buddy"); app.modal = .editCharacter("research-buddy")
+        case "shortcuts-popover":
+            main(); app.openHome(agentID: "suggestions")
+            app.after(0.8) { app.showShortcutsPopover = true }
+        case "ax-helper":
+            setup(.permission(.accessibility))
+            app.showAccessibilityHelper = true
+            windows.showAccessibilityHelper()
+        default:
+            if name.hasPrefix("settings-"), let section = SettingsSection(rawValue: String(name.dropFirst("settings-".count))) {
+                main()
+                app.openSettings(section)
+            }
+        }
+    }
+}

@@ -1,0 +1,351 @@
+import SwiftUI
+
+struct HomeModalView: View {
+    let modal: HomeModal
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        Group {
+            switch modal {
+            case .upgrade: UpgradeModal()
+            case .newBuddy: NewBuddyModal()
+            case .editCharacter(let id): EditCharacterModal(agentID: id)
+            case .customConnector: CustomConnectorModal()
+            case .whatsNew: WhatsNewModal()
+            case .feedback(let isBug): FeedbackModal(isBug: isBug)
+            case .confirmLogout:
+                ConfirmModal(title: "Log out?", message: "You'll go back to the welcome screen. Your \(Brand.agents) stay on this Mac.", confirm: "Log out", destructive: false) {
+                    app.logOut()
+                }
+            case .confirmDelete:
+                ConfirmModal(title: "Delete your account?", message: "This permanently erases your account and all its data. This is a demo, so nothing is actually deleted.", confirm: "Delete account", destructive: true) {
+                    app.modal = nil
+                    CursorModel.shared.say("demo mode: nothing was deleted (ˆ▽ˆ)", hold: 2.5)
+                }
+            case .comingSoon(let what):
+                ConfirmModal(title: what, message: "This opens in your browser in the full version.", confirm: "OK", destructive: false, showsCancel: false) {
+                    app.modal = nil
+                }
+            }
+        }
+        .padding(22)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(hex: 0x232325))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+        )
+    }
+}
+
+private struct ModalHeader: View {
+    let title: String
+    var subtitle: String?
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            Spacer()
+            IconButton(systemName: "xmark", size: 12, frame: 26) { app.modal = nil }
+        }
+    }
+}
+
+private struct UpgradeModal: View {
+    @State private var yearly = true
+    @State private var chosen: String?
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ModalHeader(title: "Upgrade \(Brand.name)", subtitle: "More talks, more \(Brand.agents), longer tasks.")
+            Picker("", selection: $yearly) {
+                Text("Monthly").tag(false)
+                Text("Yearly · save 20%").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 260)
+
+            HStack(spacing: 12) {
+                plan(name: "Free", price: "$0", detail: ["25 talks / month", "25 agent messages", "3 \(Brand.agents)"], current: true)
+                plan(name: "Plus", price: yearly ? "$12" : "$15", detail: ["500 talks / month", "500 agent messages", "Unlimited \(Brand.agents)", "Routines"], current: false)
+                plan(name: "Pro", price: yearly ? "$29" : "$36", detail: ["Unlimited talks", "Unlimited agent messages", "Computer use", "Priority models"], current: false)
+            }
+            if let chosen {
+                Text("Checkout for \(chosen) isn't connected in this demo.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .frame(width: 560)
+    }
+
+    private func plan(name: String, price: String, detail: [String], current: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(name).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(price).font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("/mo").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(detail, id: \.self) { line in
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.cursorBlue)
+                        Text(line).font(.system(size: 12)).foregroundStyle(Color(hex: 0xC9C9CE))
+                    }
+                }
+            }
+            Spacer(minLength: 6)
+            if current {
+                Text("Current plan")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 32)
+                    .background(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
+            } else {
+                Button("Choose \(name)") { chosen = name }
+                    .buttonStyle(CandyButtonStyle(height: 32, fontSize: 13.5, fullWidth: true))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 230, alignment: .topLeading)
+        .background(SelectionTileBackground(selected: name == "Plus"))
+    }
+}
+
+private struct NewBuddyModal: View {
+    @State private var name = ""
+    @State private var job = ""
+    @State private var palette: CloudPalette = .blue
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ModalHeader(title: "New \(Brand.agent)", subtitle: "Give it a name and a job. It starts working right away.")
+            HStack(spacing: 16) {
+                CloudMascot(palette: palette, width: 90, bob: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    field("Name", text: $name, prompt: "e.g. Inbox Zero")
+                    HStack(spacing: 8) {
+                        ForEach(CloudPalette.allCases) { p in
+                            Button { palette = p } label: {
+                                Circle().fill(p.body).frame(width: 22, height: 22)
+                                    .overlay(Circle().strokeBorder(Color.white, lineWidth: palette == p ? 2 : 0))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            field("What should it do?", text: $job, prompt: "e.g. Every morning, summarize my unread email")
+            HStack {
+                Spacer()
+                Button("Cancel") { app.modal = nil }
+                    .buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                Button("Create \(Brand.agent)") { create() }
+                    .buttonStyle(CandyButtonStyle(height: 32, fontSize: 14))
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .frame(width: 440)
+    }
+
+    private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+            TextField("", text: text, prompt: Text(prompt).foregroundStyle(Theme.textTertiary))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+        }
+    }
+
+    private func create() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let id = "custom-\(UUID().uuidString.prefix(6))"
+        let task = job.isEmpty ? "Ready when you are." : job
+        let agent = Agent(
+            id: id, name: trimmed, role: "Helper", summary: task, description: task,
+            palette: palette, background: Color(hex: 0xEDE6F7), time: "Now", unread: false, status: .working,
+            messages: [ChatMessage(role: .agent, text: "Hi! I'm \(trimmed). \(job.isEmpty ? "Tell me what you need." : "I'll get started on that now.")")],
+            latestUpdate: task
+        )
+        app.agents.append(agent)
+        app.modal = nil
+        app.selectAgent(id)
+    }
+}
+
+private struct EditCharacterModal: View {
+    let agentID: String
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        let agent = app.agent(agentID)
+        VStack(alignment: .leading, spacing: 16) {
+            ModalHeader(title: "Edit character", subtitle: agent.map { "Pick a look for \($0.name)." })
+            HStack(spacing: 14) {
+                ForEach(CloudPalette.allCases) { p in
+                    Button {
+                        app.updateAgent(agentID) { $0.palette = p }
+                    } label: {
+                        CloudMascot(palette: p, width: 64, glow: agent?.palette == p)
+                            .padding(10)
+                            .background(SelectionTileBackground(selected: agent?.palette == p))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Done") { app.modal = nil }
+                    .buttonStyle(CandyButtonStyle(height: 32, fontSize: 14))
+            }
+        }
+        .frame(width: 470)
+    }
+}
+
+private struct CustomConnectorModal: View {
+    @State private var name = ""
+    @State private var url = ""
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ModalHeader(title: "Add custom connector", subtitle: "Connect any MCP server your \(Brand.agents) should reach.")
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Name").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                TextField("", text: $name, prompt: Text("My tools").foregroundStyle(Theme.textTertiary))
+                    .textFieldStyle(.plain).font(.system(size: 13.5)).padding(.horizontal, 10).frame(height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Server URL").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                TextField("", text: $url, prompt: Text("https://example.com/mcp").foregroundStyle(Theme.textTertiary))
+                    .textFieldStyle(.plain).font(.system(size: 13.5)).padding(.horizontal, 10).frame(height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { app.modal = nil }.buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                Button("Add") {
+                    app.customConnectors.append(name)
+                    app.connectedIntegrations.insert(name)
+                    app.modal = nil
+                }
+                .buttonStyle(CandyButtonStyle(height: 32, fontSize: 14))
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !url.hasPrefix("http"))
+            }
+        }
+        .frame(width: 420)
+    }
+}
+
+private struct WhatsNewModal: View {
+    private let entries: [(String, String, [String])] = [
+        (Brand.version, "Today", ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"]),
+        ("0.9.0", "Last week", ["\(Brand.agents) can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of control"]),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ModalHeader(title: "What's new", subtitle: "The changelog of everything shipping in \(Brand.name).")
+            ForEach(entries, id: \.0) { entry in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(entry.0).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                        Text(entry.1).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
+                    ForEach(entry.2, id: \.self) { line in
+                        HStack(alignment: .top, spacing: 6) {
+                            Circle().fill(Theme.cursorBlue).frame(width: 5, height: 5).padding(.top, 6)
+                            Text(line).font(.system(size: 13)).foregroundStyle(Color(hex: 0xC9C9CE))
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 420)
+    }
+}
+
+private struct FeedbackModal: View {
+    let isBug: Bool
+    @State private var text = ""
+    @State private var sent = false
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ModalHeader(title: isBug ? "Report a bug" : "Request a feature",
+                        subtitle: isBug ? "Sends diagnostics along so we can actually fix it." : "Tell us what would make \(Brand.name) better.")
+            if sent {
+                Label("Thanks! We read every one of these.", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(Theme.cursorGreen)
+                HStack { Spacer(); Button("Close") { app.modal = nil }.buttonStyle(CandyButtonStyle(height: 32, fontSize: 14)) }
+            } else {
+                TextEditor(text: $text)
+                    .font(.system(size: 13.5))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(height: 120)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.field))
+                HStack {
+                    if isBug {
+                        Label("Diagnostics attached", systemImage: "paperclip")
+                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Cancel") { app.modal = nil }.buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                    Button("Send") { withAnimation { sent = true } }
+                        .buttonStyle(CandyButtonStyle(height: 32, fontSize: 14))
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .frame(width: 420)
+    }
+}
+
+private struct ConfirmModal: View {
+    let title: String
+    let message: String
+    let confirm: String
+    let destructive: Bool
+    var showsCancel = true
+    let action: () -> Void
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text(message).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                if showsCancel {
+                    Button("Cancel") { app.modal = nil }.buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                }
+                if destructive {
+                    Button(confirm, action: action)
+                        .buttonStyle(DarkCapsuleButtonStyle(height: 32, foreground: .white, fill: Color(hex: 0xB93A32)))
+                } else {
+                    Button(confirm, action: action).buttonStyle(CandyButtonStyle(height: 32, fontSize: 14))
+                }
+            }
+            .padding(.top, 6)
+        }
+        .frame(width: 360)
+    }
+}

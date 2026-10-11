@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+
+# Windows / .NET (apps/heydecent-windows)
+bin/
+obj/
+.vs/
+*.user

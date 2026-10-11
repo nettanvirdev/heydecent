@@ -8,6 +8,7 @@ enum SelfTest {
         case "providers": return await ProviderSelfTest.run()
         case "audio": return await AudioSelfTest.run()
         case "brain": return await BrainSelfTest.run()
+        case "stt-bench": return await SpeechBench.run()
         case "all":
             let a = await ProviderSelfTest.run()
             let b = await AudioSelfTest.run()

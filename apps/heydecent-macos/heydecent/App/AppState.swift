@@ -598,7 +598,7 @@ final class AppState {
         guard voice == .listening, !dictationActive else { return }
         let length = CursorModel.shared.endStroke()
         let path = CursorModel.shared.lastDrawnPath
-        let loop = length > 140 && Self.isLoop(path) ? path : []
+        let loop = length > 140 ? (Self.extractLoop(path) ?? []) : []
         if phase == .main, !micTestActive { MicMonitor.shared.stop() }
 
         if phase == .tour, tourStep == .curious {
@@ -620,6 +620,32 @@ final class AppState {
         if phase == .tour { tourStatus = "thinking..." }
         let step: TourStep? = phase == .tour ? tourStep : nil
         Brain.shared.endListening(loop: loop, tourHint: tourHint(step), observer: turnObserver(step))
+    }
+
+    /// The loop the user drew, without the mouse travel before or after it.
+    /// Finds the largest stretch of the path that comes back to where it started; falls back to the
+    /// whole path when it circles around without quite closing. Nil for plain sweeps of the mouse.
+    static func extractLoop(_ path: [CGPoint]) -> [CGPoint]? {
+        guard path.count > 8 else { return nil }
+        var cumulative: [CGFloat] = [0]
+        for i in 1..<path.count {
+            cumulative.append(cumulative[i - 1] + hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y))
+        }
+        var best: (start: Int, end: Int, length: CGFloat)?
+        for end in stride(from: path.count - 1, through: 8, by: -1) {
+            // The earliest point the path comes back to gives the biggest loop ending here.
+            for start in 0..<(end - 8) where hypot(path[end].x - path[start].x, path[end].y - path[start].y) < 24 {
+                let length = cumulative[end] - cumulative[start]
+                if length > 120, length > (best?.length ?? 0) { best = (start, end, length) }
+                break
+            }
+        }
+        if let best {
+            let loop = Array(path[best.start...best.end])
+            let xs = loop.map(\.x), ys = loop.map(\.y)
+            if min(xs.max()! - xs.min()!, ys.max()! - ys.min()!) > 18 { return loop }
+        }
+        return isLoop(path) ? path : nil
     }
 
     /// True when a drawn path roughly closes on itself (a circle/loop), not just a sweep of the mouse.

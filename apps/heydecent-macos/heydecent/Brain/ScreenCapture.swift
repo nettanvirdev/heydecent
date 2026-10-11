@@ -12,6 +12,8 @@ nonisolated struct Screenshot: Sendable {
     var pixelHeight: Int
     /// Mouse position in screenshot pixels.
     var mouse: CGPoint?
+    /// A sharp close-up of what the user circled (full resolution), if they drew a loop.
+    var closeUp: Data?
     var frontApp: String?
     /// True when the captured display is the one HeyDecent draws on.
     var canPoint: Bool
@@ -65,12 +67,10 @@ enum ScreenCapture {
             let filter = SCContentFilter(display: display, excludingWindows: hidden)
             let config = SCStreamConfiguration()
             let frame = screen.frame
-            // Long side = maxSide pixels, aspect kept.
-            let landscape = frame.width >= frame.height
-            let w = Int((landscape ? maxSide : maxSide * frame.width / frame.height).rounded())
-            let h = Int((landscape ? maxSide * frame.height / frame.width : maxSide).rounded())
-            config.width = w
-            config.height = h
+            // Full resolution: the brain gets a 1024-px copy, and a sharp close-up of anything circled.
+            let scale = screen.backingScaleFactor
+            config.width = Int(frame.width * scale)
+            config.height = Int(frame.height * scale)
             config.showsCursor = false
             config.ignoreShadowsDisplay = true
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
@@ -94,35 +94,71 @@ enum ScreenCapture {
         Task { _ = try? await shareableContent() }
     }
 
-    /// Draws the user's loop (overlay-local points) onto the capture and encodes it.
+    /// Downscales the capture for the brain, draws the user's loop (overlay-local points) on it,
+    /// and cuts a full-resolution close-up of the loop's area.
     nonisolated static func finalize(_ raw: RawCapture, loop: [CGPoint]) async -> Screenshot? {
         await Task.detached(priority: .userInitiated) {
-            let image = raw.image
-            let w = image.width, h = image.height
-            var output = image
-            if raw.canPoint, loop.count > 3,
-               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) {
-                ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-                let sx = CGFloat(w) / raw.screenFrame.width, sy = CGFloat(h) / raw.screenFrame.height
+            let full = raw.image
+            let frame = raw.screenFrame
+            let landscape = frame.width >= frame.height
+            let w = Int((landscape ? maxSide : maxSide * frame.width / frame.height).rounded())
+            let h = Int((landscape ? maxSide * frame.height / frame.width : maxSide).rounded())
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)
+            else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(full, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let hasLoop = raw.canPoint && loop.count > 3
+            if hasLoop {
+                let sx = CGFloat(w) / frame.width, sy = CGFloat(h) / frame.height
                 // Overlay points are top-left origin; CGContext is bottom-left.
                 let path = CGMutablePath()
                 path.addLines(between: loop.map { CGPoint(x: $0.x * sx, y: CGFloat(h) - $0.y * sy) })
+                path.closeSubpath()
                 ctx.setStrokeColor(CGColor(red: 0.16, green: 0.45, blue: 1, alpha: 1))
-                ctx.setLineWidth(max(4, CGFloat(w) / 320))
+                ctx.setLineWidth(max(4, CGFloat(w) / 300))
                 ctx.setLineCap(.round)
                 ctx.setLineJoin(.round)
                 ctx.addPath(path)
                 ctx.strokePath()
-                if let composited = ctx.makeImage() { output = composited }
             }
-            guard let jpeg = encodeJPEG(output, quality: 0.72) else { return nil }
+            guard let small = ctx.makeImage(), let jpeg = encodeJPEG(small, quality: 0.72) else { return nil }
+
+            // Close-up: the loop's bounds plus a margin, at full resolution (capped at 1024 px).
+            var closeUp: Data?
+            if hasLoop {
+                let xs = loop.map(\.x), ys = loop.map(\.y)
+                var box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+                let pad = max(24, max(box.width, box.height) * 0.18)
+                box = box.insetBy(dx: -pad, dy: -pad)
+                if box.width < 160 { box = box.insetBy(dx: -(160 - box.width) / 2, dy: 0) }
+                if box.height < 120 { box = box.insetBy(dx: 0, dy: -(120 - box.height) / 2) }
+                box = box.intersection(CGRect(origin: .zero, size: frame.size))
+                let px = CGFloat(full.width) / frame.width
+                let crop = CGRect(x: box.minX * px, y: box.minY * px, width: box.width * px, height: box.height * px).integral
+                if !crop.isEmpty, let cut = full.cropping(to: crop) {
+                    let longSide = max(cut.width, cut.height)
+                    if longSide > Int(maxSide) {
+                        let k = maxSide / CGFloat(longSide)
+                        let cw = Int(CGFloat(cut.width) * k), ch = Int(CGFloat(cut.height) * k)
+                        if let c2 = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) {
+                            c2.interpolationQuality = .high
+                            c2.draw(cut, in: CGRect(x: 0, y: 0, width: cw, height: ch))
+                            closeUp = c2.makeImage().flatMap { encodeJPEG($0, quality: 0.8) }
+                        }
+                    } else {
+                        closeUp = encodeJPEG(cut, quality: 0.8)
+                    }
+                }
+            }
+
             let m = raw.mouse
-            let local = CGPoint(x: m.x - raw.screenFrame.minX, y: raw.screenFrame.maxY - m.y)
-            let mousePx = CGPoint(x: local.x * CGFloat(w) / raw.screenFrame.width, y: local.y * CGFloat(h) / raw.screenFrame.height)
-            let inside = local.x >= 0 && local.y >= 0 && local.x <= raw.screenFrame.width && local.y <= raw.screenFrame.height
-            return Screenshot(jpeg: jpeg, pixelWidth: w, pixelHeight: h, mouse: inside ? mousePx : nil,
-                              frontApp: raw.frontApp, canPoint: raw.canPoint, screenFrame: raw.screenFrame)
+            let local = CGPoint(x: m.x - frame.minX, y: frame.maxY - m.y)
+            let mousePx = CGPoint(x: local.x * CGFloat(w) / frame.width, y: local.y * CGFloat(h) / frame.height)
+            let inside = local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height
+            return Screenshot(jpeg: jpeg, pixelWidth: w, pixelHeight: h, mouse: inside ? mousePx : nil, closeUp: closeUp,
+                              frontApp: raw.frontApp, canPoint: raw.canPoint, screenFrame: frame)
         }.value
     }
 

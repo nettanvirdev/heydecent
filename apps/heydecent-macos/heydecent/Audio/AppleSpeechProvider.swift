@@ -14,11 +14,20 @@ nonisolated struct AppleSpeechProvider: STTProvider {
 
     /// Installs the en-US model if needed (first run downloads it) and warms the recognizer.
     /// Cheap after the first call.
-    func prepare() async throws { try await AppleSpeechEngine.shared.prepare() }
+    func prepare() async throws { try await engine.prepare() }
 
     /// Returns immediately once prepared; audio appended before the analyzer is running is queued.
     func startSession(vocabulary: [String]) async throws -> STTSession {
-        try await AppleSpeechEngine.shared.startSession(vocabulary: vocabulary)
+        try await engine.startSession(vocabulary: vocabulary)
+    }
+
+    var engine: AppleSpeechEngine = .shared
+
+    /// A provider with its own engine (no shared warm analyzer) — for benchmarking settings.
+    static func fresh() -> AppleSpeechProvider {
+        var p = AppleSpeechProvider()
+        p.engine = AppleSpeechEngine()
+        return p
     }
 }
 
@@ -107,10 +116,15 @@ actor AppleSpeechEngine {
         return (transcriber, analyzer)
     }
 
+    /// `.fastResults` streams partials sooner and finalizes quickly, possibly at some cost in accuracy.
+    /// Settable for benchmarking (`-selftest stt-bench`).
+    /// Off by default: on our benchmark it cut word errors by about a third at the same finish time.
+    nonisolated(unsafe) static var useFastResults = false
+
     private static func makeTranscriber(_ locale: Locale) -> SpeechTranscriber {
-        // `.fastResults` streams partials while the user talks and finalizes within ~50 ms of end of input.
         SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                          reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+                          reportingOptions: useFastResults ? [.volatileResults, .fastResults] : [.volatileResults],
+                          attributeOptions: [])
     }
 }
 

@@ -7,7 +7,7 @@ enum ProviderCatalog {
     static let brains: [any LLMProvider] = [AnthropicProvider()]
     /// ElevenLabs only: the built-in Mac voices sounded too robotic to ship (`AppleVoiceProvider` stays for self-tests).
     static let voices: [any TTSProvider] = [ElevenLabsProvider()]
-    static let ears: [any STTProvider] = [AppleSpeechProvider()]
+    static let ears: [any STTProvider] = [AppleSpeechProvider(), GroqWhisperProvider()]
 
     static func brain(_ id: ProviderID) -> (any LLMProvider)? { brains.first { $0.info.id == id } }
     static func voice(_ id: ProviderID) -> (any TTSProvider)? { voices.first { $0.info.id == id } }
@@ -139,7 +139,20 @@ final class ProviderSettings {
         return provider.models.first { $0.id == id } ?? provider.models[0]
     }
 
-    var ears: any STTProvider { ProviderCatalog.ears(earsID) ?? ProviderCatalog.ears[0] }
+    /// The speech-to-text provider in use. A cloud one without a key falls back to on-device recognition
+    /// (unless mocks are forced). Groq gets the current key baked in.
+    var ears: any STTProvider {
+        let picked = ProviderCatalog.ears(earsID) ?? ProviderCatalog.ears[0]
+        if picked.info.needsKey, !KeyStore.shared.hasKey(picked.info.id), !forceMock {
+            return ProviderCatalog.ears.first { !$0.info.needsKey } ?? picked
+        }
+        if var groq = picked as? GroqWhisperProvider {
+            let key = key(for: groq.info.id)
+            groq.keyProvider = { key }
+            return groq
+        }
+        return picked
+    }
 
     /// True when calls to this provider go to the in-process mock instead of the real API.
     func usesMock(_ id: ProviderID) -> Bool {

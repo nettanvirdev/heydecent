@@ -20,6 +20,7 @@ nonisolated struct ProviderID: RawRepresentable, Hashable, Codable, Sendable, Ex
     static let elevenLabs: ProviderID = "elevenlabs"
     static let appleVoice: ProviderID = "apple-voice"
     static let appleSpeech: ProviderID = "apple-speech"
+    static let groq: ProviderID = "groq"
 }
 
 nonisolated enum ProviderRole: String, Codable, Sendable {

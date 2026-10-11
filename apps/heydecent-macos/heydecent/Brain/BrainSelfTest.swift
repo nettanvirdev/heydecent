@@ -42,6 +42,21 @@ enum BrainSelfTest {
         check("parser: kaomoji with letter", ReplyParser.speakable("hold the keys (^_^)v") == "hold the keys")
         check("parser: decimals not split", ReplyParser.sentenceEnd(in: Substring("it costs 1.5 dollars today"), eager: false) == nil)
 
+        // Loop extraction: travel to the target, circle it, wander off — only the circle is kept.
+        var path: [CGPoint] = (0..<40).map { CGPoint(x: 100 + Double($0) * 10, y: 100) }          // travel
+        let center = CGPoint(x: 560, y: 160)
+        path += (0...60).map { i in
+            let a = -Double.pi / 2 + Double(i) / 60 * 2.05 * .pi
+            return CGPoint(x: center.x + cos(a) * 60, y: center.y + 60 + sin(a) * 40)
+        }
+        path += (0..<20).map { CGPoint(x: 620 + Double($0) * 8, y: 300 + Double($0) * 5) }        // wander off
+        let loop = AppState.extractLoop(path) ?? []
+        let lxs = loop.map(\.x)
+        check("loop: keeps the circle, drops the travel", !loop.isEmpty && (lxs.min() ?? 0) > 480 && (lxs.max() ?? 999) < 640,
+              "x \(Int(lxs.min() ?? -1))…\(Int(lxs.max() ?? -1)), \(loop.count) pts")
+        let sweep = (0..<60).map { CGPoint(x: 100 + Double($0) * 12, y: 200 + Double($0) * 3) }
+        check("loop: a straight sweep isn't a loop", AppState.extractLoop(sweep) == nil)
+
         let prompt = SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"])
         check("prompt: stable", prompt == SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"]))
         check("prompt: has point format and vocabulary", prompt.contains("[[point:X,Y,R|label]]") && prompt.contains("Tanvir"))

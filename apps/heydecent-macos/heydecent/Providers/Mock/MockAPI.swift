@@ -5,7 +5,7 @@ import Foundation
 /// SSE, JSON object streams, error JSON), so the real clients run end to end without a key or
 /// a network. Requests to any other host fall through to the network as usual.
 nonisolated enum MockAPI {
-    static let hosts: Set<String> = ["api.anthropic.com", "api.elevenlabs.io"]
+    static let hosts: Set<String> = ["api.anthropic.com", "api.elevenlabs.io", "api.groq.com"]
 
     /// A URLSession whose requests to the mocked hosts are answered in-process.
     static let session: URLSession = {
@@ -192,6 +192,7 @@ nonisolated final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             switch mock.url.host?.lowercased() {
             case "api.anthropic.com": MockAnthropic.handle(mock, connection)
             case "api.elevenlabs.io": MockElevenLabs.handle(mock, connection)
+            case "api.groq.com": MockGroq.handle(mock, connection)
             default: connection.fail(URLError(.unsupportedURL))
             }
         }

@@ -294,7 +294,10 @@ final class Brain {
         let model = settings.brainModel
         let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3)
         var parts: [LLMPart] = []
-        if let shot, model.supportsImages { parts.append(.image(shot.jpeg, mediaType: "image/jpeg")) }
+        if let shot, model.supportsImages {
+            parts.append(.image(shot.jpeg, mediaType: "image/jpeg"))
+            if let closeUp = shot.closeUp { parts.append(.image(closeUp, mediaType: "image/jpeg")) }
+        }
         parts.append(.text(context + "\n\n" + text))
         let request = LLMRequest(
             model: model.id,
@@ -550,6 +553,8 @@ final class Brain {
         if let p = brain as? Preconnectable { p.preconnect(key: settings.key(for: brain.info.id)) }
         let voice = settings.voice
         if let p = voice as? Preconnectable { p.preconnect(key: settings.key(for: voice.info.id)) }
+        let ears = settings.ears
+        if let p = ears as? Preconnectable { p.preconnect(key: settings.key(for: ears.info.id)) }
     }
 }
 

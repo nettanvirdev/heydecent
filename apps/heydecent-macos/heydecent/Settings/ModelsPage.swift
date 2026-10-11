@@ -60,12 +60,19 @@ struct ModelsPage: View {
 
         // Ears
         SectionLabel(text: "Listening").padding(.top, 8)
+        if ProviderCatalog.ears.count > 1 {
+            ProviderPicker(options: ProviderCatalog.ears.map(\.info), selection: $settings.earsID)
+        }
         SettingsGroup {
-            ForEach(ProviderCatalog.ears.map(\.info), id: \.id) { info in
-                SettingsRow(title: info.name, subtitle: info.blurb) {
-                    Text("On device").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cursorGreen)
-                }
+            let picked = ProviderCatalog.ears(settings.earsID) ?? ProviderCatalog.ears[0]
+            SettingsRow(title: picked.info.name, subtitle: picked.info.blurb) {
+                Text(picked.info.needsKey ? "Cloud" : "On device")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(picked.info.needsKey ? Theme.cursorBlue : Theme.cursorGreen)
             }
+        }
+        if let picked = ProviderCatalog.ears(settings.earsID), picked.info.needsKey, !keys.hasKey(picked.info.id), !settings.forceMock {
+            Footnote(text: "No \(picked.info.name) key yet, so \(Brand.name) listens on device for now. Add one below.")
         }
 
         // Keys
@@ -295,7 +302,7 @@ private struct KeyRow: View {
         switch info.role {
         case .brain: "Not set. Using demo replies."
         case .voice: "Not set. Replies show as text."
-        case .ears: "Not set."
+        case .ears: "Not set. Listening on device."
         }
     }
 
@@ -374,6 +381,7 @@ private struct KeyRow: View {
     private func validate(_ key: String) async -> KeyCheck {
         if let brain = ProviderCatalog.brain(info.id) { return await brain.validate(key: key) }
         if let voice = ProviderCatalog.voice(info.id) { return await voice.validate(key: key) }
+        if info.id == .groq { return await GroqWhisperProvider.validate(key: key) }
         return .valid
     }
 }

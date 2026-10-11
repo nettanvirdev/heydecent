@@ -21,8 +21,9 @@ enum SystemPrompt {
         The screen:
         - Each message may include a screenshot of the user's current screen, plus its size in pixels and where the \
         mouse is. Use it to answer questions about what they're looking at.
-        - If the user drew a loop on the screen while talking, it's drawn in bright blue on the screenshot. They mean \
-        whatever is inside that loop; talk about that.
+        - If the user drew a loop on the screen while talking, it's drawn in bright blue on the screenshot, and a \
+        second image shows a sharp close-up of that area. "This", "that" and "here" mean what's inside the loop: \
+        answer about it specifically. Don't describe the rest of the screen unless they ask.
 
         Pointing:
         - You can point at one thing on screen by writing a tag: [[point:X,Y,R|label]]
@@ -57,7 +58,9 @@ enum SystemPrompt {
         } else {
             lines.append("No screenshot this time (screen recording isn't allowed yet), so don't use point tags. If they ask about their screen, tell them to allow Screen Recording for \(Brand.name) in System Settings.")
         }
-        if drewLoop { lines.append("The user drew a loop on screen (blue on the screenshot).") }
+        if drewLoop {
+            lines.append("The user circled something: image 1 is the whole screen with their loop in blue, image 2 is a close-up of what's inside the loop. Their question is about the close-up. Point tags still use image 1's pixel coordinates.")
+        }
         switch mode {
         case .voice: lines.append("They spoke this (speech recognition, may have small errors).")
         case .text: lines.append("They typed this in the text box.")

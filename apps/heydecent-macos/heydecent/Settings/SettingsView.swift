@@ -109,6 +109,7 @@ struct SettingsContent: View {
                 case .account: AccountPage()
                 case .general: GeneralPage()
                 case .invite: InvitePage()
+                case .models: ModelsPage()
                 case .voice: VoicePage()
                 case .microphone: MicrophonePage()
                 case .dictation: DictationPage()

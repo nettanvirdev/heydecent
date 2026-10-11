@@ -443,14 +443,27 @@ final class AppState {
         MicMonitor.shared.start()
     }
 
+    /// Tour steps in order. Without Buddies there's no interview and no "one more thing" reveal.
+    var tourSteps: [TourStep] {
+        Features.buddies ? TourStep.allCases : [.hear, .talk, .draw, .circle, .type]
+    }
+
+    var tourStepIndex: Int { tourSteps.firstIndex(of: tourStep) ?? 0 }
+    var isLastTourStep: Bool { tourStep == tourSteps.last }
+
     func tourNext() {
-        guard let next = TourStep(rawValue: tourStep.rawValue + 1) else { return }
-        goToTour(next)
+        let i = tourStepIndex
+        guard i + 1 < tourSteps.count else {
+            finishTour()
+            return
+        }
+        goToTour(tourSteps[i + 1])
     }
 
     func tourBack() {
-        guard let prev = TourStep(rawValue: tourStep.rawValue - 1) else { return }
-        goToTour(prev)
+        let i = tourStepIndex
+        guard i > 0 else { return }
+        goToTour(tourSteps[i - 1])
     }
 
     private func goToTour(_ step: TourStep) {

@@ -28,6 +28,17 @@ struct heydecentApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-selftest") {
+            let suite = i + 1 < args.count ? args[i + 1] : "all"
+            NSApp.setActivationPolicy(.accessory)
+            Task {
+                let ok = await SelfTest.run(suite)
+                print(ok ? "SELFTEST OK" : "SELFTEST FAILED")
+                exit(ok ? 0 : 1)
+            }
+            return
+        }
         NSApp.setActivationPolicy(.regular)
         WindowRegistry.shared.setUp()
         InputMonitor.shared.start()

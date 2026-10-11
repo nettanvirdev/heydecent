@@ -21,6 +21,19 @@ enum DemoScenes {
                 Brain.shared.ask(text, speakAloud: true)
             }
         }
+        // QA: print brain/voice latency with the current settings: `-latency 3`.
+        if let i = args.firstIndex(of: "-latency") {
+            let runs = i + 1 < args.count ? Int(args[i + 1]) ?? 3 : 3
+            Task {
+                for n in 1...runs {
+                    let r = await LatencyProbe.run()
+                    let model = ProviderSettings.shared.brainModel.id
+                    let voice = ProviderSettings.shared.voice.info.name
+                    print("latency run \(n): model=\(model) brain=\(r.brainFirstWord.map { Int($0 * 1000) } ?? -1)ms voice(\(voice))=\(r.voiceFirstAudio.map { Int($0 * 1000) } ?? -1)ms mocked=\(r.mocked) error=\(r.error ?? "-")")
+                    fflush(stdout)
+                }
+            }
+        }
         // QA: hold the talk keys while an audio file plays into the recognizer: `-pttFile /tmp/q.aiff`.
         if let i = args.firstIndex(of: "-pttFile"), i + 1 < args.count {
             let url = URL(fileURLWithPath: args[i + 1])

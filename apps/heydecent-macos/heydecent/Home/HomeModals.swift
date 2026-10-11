@@ -253,10 +253,18 @@ private struct CustomConnectorModal: View {
 }
 
 private struct WhatsNewModal: View {
-    private let entries: [(String, String, [String])] = [
-        (Brand.version, "Today", ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"]),
-        ("0.9.0", "Last week", ["\(Brand.agents) can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of control"]),
-    ]
+    private var entries: [(String, String, [String])] {
+        if Features.buddies {
+            return [
+                (Brand.version, "Today", ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"]),
+                ("0.9.0", "Last week", ["\(Brand.agents) can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of control"]),
+            ]
+        }
+        return [
+            (Brand.version, "Today", ["Bring your own keys: Claude for the brain, ElevenLabs or Mac voices", "Speech recognition runs on your Mac", "Dictate anywhere with control + fn"]),
+            ("0.9.0", "Last week", ["Circle anything and ask about it", "Voice speed control", "Text mode with a double-tap of control"]),
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

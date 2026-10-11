@@ -168,9 +168,6 @@ final class AppState {
         }
     }
     var quickPeek = true
-    var speechSpeed: Double = 1.0
-    var voiceName = "Cedar"
-    var inputDevice = "MacBook Pro Microphone"
     var autoDetectLanguage = true
     var language = "English"
     var languageSearch = ""

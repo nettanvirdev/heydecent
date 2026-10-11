@@ -26,13 +26,13 @@ struct TourView: View {
 
     private var header: some View {
         ZStack {
-            ProgressDots(count: TourStep.allCases.count, current: app.tourStep.rawValue)
+            ProgressDots(count: app.tourSteps.count, current: app.tourStepIndex)
             HStack(spacing: 14) {
-                if app.tourStep != .hear {
+                if app.tourStepIndex > 0 {
                     TextLinkButton(title: "Back", systemImage: "chevron.left", fontSize: 13) { app.tourBack() }
                 }
                 Spacer()
-                if app.tourStep != .hear {
+                if app.tourStepIndex > 0 {
                     Button { app.musicOn.toggle() } label: {
                         Image(systemName: app.musicOn ? "music.note" : "speaker.slash")
                             .font(.system(size: 13, weight: .medium))
@@ -43,7 +43,7 @@ struct TourView: View {
                     .buttonStyle(.plain)
                     .help(app.musicOn ? "Mute music" : "Play music")
                 }
-                if app.tourStep != .oneMore {
+                if !app.isLastTourStep {
                     TextLinkButton(title: "Skip demo", fontSize: 13) { app.skipTour() }
                 }
             }
@@ -81,7 +81,8 @@ private struct ContinueButton: View {
     private var app: AppState { AppState.shared }
 
     var body: some View {
-        Button("Continue") { app.tourNext() }
+        // On the last step tourNext() finishes the tour.
+        Button(app.isLastTourStep && app.tourStep != .oneMore ? "Finish" : "Continue") { app.tourNext() }
             .buttonStyle(CandyButtonStyle(height: 40, fontSize: 15, horizontalPadding: 24))
             .disabled(!enabled)
             .padding(.bottom, 24)
@@ -112,7 +113,8 @@ private struct HoldKeysRow: View {
 
 private struct HearStep: View {
     @Bindable private var app = AppState.shared
-    private let devices = ["System Default", "AirPods Pro", "MacBook Pro Microphone"]
+    /// Mirrors `MicMonitor.shared.selectedDeviceUID` so the label redraws right away.
+    @State private var selectedUID: String? = MicMonitor.shared.selectedDeviceUID
 
     var body: some View {
         VStack(spacing: 0) {
@@ -122,17 +124,18 @@ private struct HearStep: View {
             SpeechChip(text: "Testing, testing, 1, 2, 3", active: app.micLevel > 0.3)
                 .padding(.top, 44)
             Menu {
-                ForEach(devices, id: \.self) { device in
+                ForEach(MicChoices.all) { choice in
                     Button {
-                        app.inputDevice = device
+                        MicMonitor.shared.selectedDeviceUID = choice.uid
+                        selectedUID = choice.uid
                     } label: {
-                        if app.inputDevice == device { Label(device, systemImage: "checkmark") } else { Text(device) }
+                        if MicChoices.effectiveUID(selectedUID) == choice.uid { Label(choice.name, systemImage: "checkmark") } else { Text(choice.name) }
                     }
                 }
             } label: {
                 HStack(spacing: 9) {
                     Image(systemName: "mic").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
-                    Text(app.inputDevice).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(MicChoices.name(for: selectedUID)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                 }
                 .padding(.horizontal, 16)
@@ -149,6 +152,7 @@ private struct HearStep: View {
             Spacer(minLength: 0)
             ContinueButton()
         }
+        .onAppear { selectedUID = MicMonitor.shared.selectedDeviceUID }
     }
 }
 
@@ -160,7 +164,7 @@ private struct TalkStep: View {
             TourTitle(title: "This is how you talk to me", subtitle: "Hold the keys down, say hi or tell me your name, then let go. I'm listening the whole time you hold them.")
             HoldKeysRow()
                 .padding(.top, 70)
-            SpeechChip(text: "My name is \(DemoData.firstName)", active: app.voice == .listening)
+            SpeechChip(text: Features.accounts ? "My name is \(DemoData.firstName)" : "Hi! Nice to meet you", active: app.voice == .listening)
                 .padding(.top, 14)
             Text(app.tourStatus)
                 .font(.system(size: 12, weight: .medium))
@@ -383,9 +387,15 @@ nonisolated private struct LoopPath: Shape {
 private struct TypeStep: View {
     private var app: AppState { AppState.shared }
 
+    /// "Claude" for Anthropic, otherwise the brain provider's name.
+    private var brainName: String {
+        let settings = ProviderSettings.shared
+        return settings.brainID == .anthropic ? "Claude" : settings.brain.info.name
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            TourTitle(title: "Not in the mood to talk? Type", subtitle: "Double-tap control and you can just talk to me ChatGPT style. But, just a note I use Claude in the background!")
+            TourTitle(title: "Not in the mood to talk? Type", subtitle: "Double-tap control and you can just talk to me ChatGPT style. But, just a note I use \(brainName) in the background!")
             KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl)
                 .padding(.top, 84)
             Text(app.tourCompleted.contains(.type) ? "nice, that's it!" : "tap it twice, quickly")

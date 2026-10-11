@@ -15,7 +15,7 @@ struct HomeContainer: View {
                 .shadow(color: .black.opacity(0.5), radius: 26, y: 14)
 
             HStack(spacing: 0) {
-                if case .settings(let section) = app.homeRoute {
+                if case .settings(let section) = route {
                     SettingsSidebar(selected: section)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 } else if !app.sidebarCollapsed, app.previewArtifact == nil {
@@ -63,9 +63,15 @@ struct HomeContainer: View {
         ], startPoint: .top, endPoint: .bottom)
     }
 
+    /// Without Buddies, Home is only Settings: any Buddy route shows General instead.
+    private var route: HomeRoute {
+        if !Features.buddies, case .agent = app.homeRoute { return .settings(.general) }
+        return app.homeRoute
+    }
+
     @ViewBuilder
     private var detail: some View {
-        switch app.homeRoute {
+        switch route {
         case .agent(let id):
             if id == "suggestions" {
                 SuggestionsView()
@@ -83,7 +89,7 @@ struct HomeContainer: View {
 
     private var windowControls: some View {
         HStack(spacing: 4) {
-            if app.sidebarCollapsed, case .agent = app.homeRoute {
+            if app.sidebarCollapsed, case .agent = route {
                 IconButton(systemName: "sidebar.left", size: 14, frame: 30, color: Theme.textSecondary) {
                     app.sidebarCollapsed = false
                 }
@@ -91,11 +97,14 @@ struct HomeContainer: View {
             }
             Spacer()
             if !(app.profileOpen || app.previewArtifact != nil) {
-                IconButton(systemName: "rectangle.on.rectangle", size: 14, frame: 30, color: Theme.textSecondary) {
-                    app.closeHome()
-                    app.after(0.35) { app.openPeek() }
+                // The compact view is the Buddies peek.
+                if Features.buddies {
+                    IconButton(systemName: "rectangle.on.rectangle", size: 14, frame: 30, color: Theme.textSecondary) {
+                        app.closeHome()
+                        app.after(0.35) { app.openPeek() }
+                    }
+                    .help("Compact view")
                 }
-                .help("Compact view")
                 IconButton(systemName: "xmark", size: 15, frame: 30, color: Theme.textSecondary) {
                     app.closeHome()
                 }

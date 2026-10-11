@@ -7,18 +7,23 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Button { app.homeRoute = .agent(app.selectedAgentID) } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
-                        Text("Back")
+                // "Back" returns to a Buddy chat, so it only exists with Buddies.
+                if Features.buddies {
+                    Button { app.homeRoute = .agent(app.selectedAgentID) } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                            Text("Back")
+                        }
                     }
+                    .buttonStyle(DarkCapsuleButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 10, foreground: Theme.textSecondary, fill: Color(hex: 0x2A2A2C)))
                 }
-                .buttonStyle(DarkCapsuleButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 10, foreground: Theme.textSecondary, fill: Color(hex: 0x2A2A2C)))
                 Text("Settings")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
             }
-            .padding(.leading, 18)
+            .frame(height: 26)
+            // Without the Back button the title lines up with the item icons below.
+            .padding(.leading, Features.buddies ? 18 : 26)
             .padding(.top, 26)
             .padding(.bottom, 18)
 
@@ -111,6 +116,7 @@ struct SettingsContent: View {
     let section: SettingsSection
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 switch section {
@@ -131,7 +137,21 @@ struct SettingsContent: View {
             .padding(.trailing, 30)
             .padding(.top, 76)
             .padding(.bottom, 30)
+            Color.clear.frame(height: 1).id(Self.bottomID)
         }
         .scrollIndicators(.never)
+        .onAppear {
+            // Visual QA: `-settingsScroll bottom` shows the end of long pages.
+            guard Self.scrollsToBottom else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+        }
+        }
+    }
+
+    private static let bottomID = "settings-bottom"
+    private static var scrollsToBottom: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-settingsScroll"), i + 1 < args.count else { return false }
+        return args[i + 1] == "bottom"
     }
 }

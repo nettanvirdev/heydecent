@@ -92,18 +92,24 @@ private struct WelcomeStep: View {
                 .frame(height: 90)
                 .padding(.top, 10)
             Spacer(minLength: 0)
-            Button {
-                app.signIn()
-            } label: {
-                HStack(spacing: 8) {
-                    if app.signingIn {
-                        ProgressView().controlSize(.small).tint(.black)
+            Group {
+                if Features.accounts {
+                    Button {
+                        app.signIn()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if app.signingIn {
+                                ProgressView().controlSize(.small).tint(.black)
+                            }
+                            Text(app.signingIn ? "Signing in…" : "Sign in with Google")
+                        }
                     }
-                    Text(app.signingIn ? "Signing in…" : "Sign in with Google")
+                    .disabled(app.signingIn)
+                } else {
+                    Button("Get started") { app.onboardingStep = .source }
                 }
             }
             .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16.5, horizontalPadding: 24))
-            .disabled(app.signingIn)
             .padding(.bottom, 44)
         }
     }
@@ -242,7 +248,7 @@ private struct HelloStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepTitle(title: "Hi, \(DemoData.firstName).", subtitle: "I'm \(Brand.name).")
+            StepTitle(title: Features.accounts ? "Hi, \(DemoData.firstName)." : "Hi there.", subtitle: "I'm \(Brand.name).")
                 .padding(.top, 70)
             HeroTriangle(size: 40, glowRadius: 70)
                 .frame(height: 160)

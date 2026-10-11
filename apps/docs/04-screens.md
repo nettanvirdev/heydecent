@@ -14,10 +14,10 @@ The card is centered on the screen's visible area (+10 pt up). It resizes with a
 - Top padding 70 → title **"Welcome to HeyDecent."** (21 Semibold) → 8 → subtitle "A tiny AI buddy that lives on your Mac." (13.5, secondary).
 - 10 → hero triangle (S 34, glow 44) in a 90-high frame.
 - Flexible space.
-- Candy button **"Sign in with Google"** (40 high, 16.5 font, padding 24), 44 from bottom.
+- Candy button **"Get started"** (40 high, 16.5 font, padding 24), 44 from bottom; goes straight to A4 ("Hi there."). *(The original said "Sign in with Google"; HeyDecent has no accounts.)*
 - Action: shows spinner + "Signing in…" for 0.9 s, then → A2. (Real app: Google OAuth.)
 
-### A2. How'd you find this? — 440 × 466 [02-source]
+### A2. How'd you find this? — 440 × 466 [02-source] *(removed from HeyDecent — reference only)*
 - Top: `‹ Back` text link at leading 28, top 34 → A1.
 - 18 → title "How'd you find this?" / subtitle "We're a tiny team, and knowing where you heard about us helps a ton." (horizontal padding 36).
 - 22 → chip grid, rows of 3/3/3/3/1, chip spacing 8, row spacing 9:
@@ -25,7 +25,7 @@ The card is centered on the screen's visible area (+10 pt up). It resizes with a
 - Chip: height 35, padding 13, icon 18 + 8 + label Semibold 14.5, fill `#1E1F26` 85% (hover 100% + brighten), stroke white 9%; **selected:** fill `#2E3550`, stroke 1.5 `#C4D6FB`.
 - Action: tapping a chip selects it and after 0.25 s advances to A3 (no Continue button).
 
-### A3. Pick the style you like — 440 × 466 [03-style]
+### A3. Pick the style you like — 440 × 466 [03-style] *(removed from HeyDecent — always Dreamy Cloud; reference only)*
 - `‹ Back` (→ A2), title "Pick the style you like" / "Choose a look."
 - 26 → two selection tiles side by side (spacing 14, side padding 26), each height 208, radius 16:
   - **Dreamy Cloud**: three clouds — blue (w 70, x −46, y +6), green (w 70, x +46, y +6), coral (w 82, front, y −4); title Bold 15, 26 from bottom.

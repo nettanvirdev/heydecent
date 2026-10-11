@@ -73,7 +73,6 @@ struct CandyCapsule: View {
                 .stroke(Color.black.opacity(outerRing ? 0.3 : 0), lineWidth: 1)
                 .padding(-1.5)
         )
-        .shadow(color: Theme.candy2.opacity(enabled ? 0.25 : 0), radius: 10, y: 2)
         .brightness(pressed ? -0.07 : 0)
     }
 

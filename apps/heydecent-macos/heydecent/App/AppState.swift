@@ -11,9 +11,10 @@ enum Phase: String {
 }
 
 enum OnboardingStep: Int, CaseIterable {
-    case welcome, source, style, hello
+    case welcome, hello
 }
 
+/// The mascot look. Always Dreamy Cloud (the style picker was removed from setup; Puff Pals art is kept in Mascots).
 enum CharacterStyle: String {
     case dreamyCloud, puffPals
 }
@@ -91,8 +92,7 @@ final class AppState {
     // MARK: Phase & onboarding
     var phase: Phase = .onboarding
     var onboardingStep: OnboardingStep = .welcome
-    var selectedSource: SourceKind?
-    var characterStyle: CharacterStyle = .dreamyCloud
+    let characterStyle: CharacterStyle = .dreamyCloud
     var onboardingVisible = false
     var onboardingFlyAway = false
     var signingIn = false
@@ -247,7 +247,7 @@ final class AppState {
         }
         switch onboardingStep {
         case .welcome: return CGSize(width: 440, height: 326)
-        case .source, .style, .hello: return CGSize(width: 440, height: 466)
+        case .hello: return CGSize(width: 440, height: 466)
         }
     }
 
@@ -288,7 +288,6 @@ final class AppState {
         phase = .onboarding
         onboardingStep = .welcome
         onboardingFlyAway = false
-        selectedSource = nil
         agents = []
         stackIDs = []
         toastAgentID = nil
@@ -305,18 +304,8 @@ final class AppState {
         signingIn = true
         after(0.9) { [self] in
             signingIn = false
-            onboardingStep = .source
+            onboardingStep = .hello
         }
-    }
-
-    func pickSource(_ source: SourceKind) {
-        selectedSource = source
-        after(0.25) { [self] in onboardingStep = .style }
-    }
-
-    func onboardingBack() {
-        guard let prev = OnboardingStep(rawValue: onboardingStep.rawValue - 1) else { return }
-        onboardingStep = prev
     }
 
     func giveMeAHome() {

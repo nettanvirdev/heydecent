@@ -4,7 +4,7 @@ import AppKit
 /// `open heydecent.app --args -scene home` (see `all` for names).
 enum DemoScenes {
     static let all = [
-        "welcome", "source", "style", "hello",
+        "welcome", "hello",
         "live", "perm-mic", "perm-ax", "perm-screen", "allset", "intro", "around",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
         "main", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
@@ -89,8 +89,6 @@ enum DemoScenes {
 
         switch name {
         case "welcome": app.beginOnboarding()
-        case "source": app.beginOnboarding(); app.onboardingStep = .source
-        case "style": app.beginOnboarding(); app.onboardingStep = .style
         case "hello": app.beginOnboarding(); app.onboardingStep = .hello
         case "live": setup(.liveInNotch)
         case "perm-mic": setup(.permission(.microphone))

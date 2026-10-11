@@ -26,7 +26,7 @@ onboarding ──▶ notchSetup ──▶ intro ──▶ tour ──▶ main
 (window)       (notch cards)  (video)   (7 steps)  (everyday)
 ```
 
-1. **onboarding** — centered card: Welcome (Sign in with Google) → How'd you find this? → Pick the style → Hi, Tanvir → "Give me a home" (card flies up into the notch).
+1. **onboarding** — centered card: Welcome ("Get started"; no accounts) → "Hi there." → "Give me a home" (card flies up into the notch). The mascot is always Dreamy Cloud. *(The original also had sign-in, "How'd you find this?" and a style picker; HeyDecent dropped them. A2/A3 in 04-screens are kept for reference only.)*
 2. **notchSetup** — notch cards: "I live in your notch now" → permissions (Microphone, Accessibility, Screen) → "All set" → Meet.
 3. **intro** — founder video card follows the pointer with caption bubbles; two Buddies (Shippy, Research Buddy) spawn into the right-edge stack; ends with notch card "Okay, let me show you around" + Shippy "Done" toast.
 4. **tour** — 7 dots: hear (mic test) → talk (hold keys) → curious (4-question voice interview, spawns 3 Buddies) → draw → circle → type (double-tap ⌃) → one more thing → Show me.

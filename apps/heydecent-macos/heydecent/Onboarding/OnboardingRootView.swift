@@ -36,8 +36,6 @@ struct OnboardingFlowView: View {
         ZStack {
             switch app.onboardingStep {
             case .welcome: WelcomeStep().transition(.stepTransition)
-            case .source: SourceStep().transition(.stepTransition)
-            case .style: StyleStep().transition(.stepTransition)
             case .hello: HelloStep().transition(.stepTransition)
             }
         }
@@ -74,13 +72,6 @@ private struct StepTitle: View {
     }
 }
 
-private struct BackLink: View {
-    let action: () -> Void
-    var body: some View {
-        TextLinkButton(title: "Back", systemImage: "chevron.left", fontSize: 13.5, action: action)
-    }
-}
-
 private struct WelcomeStep: View {
     private var app: AppState { AppState.shared }
 
@@ -106,140 +97,12 @@ private struct WelcomeStep: View {
                     }
                     .disabled(app.signingIn)
                 } else {
-                    Button("Get started") { app.onboardingStep = .source }
+                    Button("Get started") { app.onboardingStep = .hello }
                 }
             }
             .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16.5, horizontalPadding: 24))
             .padding(.bottom, 44)
         }
-    }
-}
-
-private struct SourceStep: View {
-    private var app: AppState { AppState.shared }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                BackLink { app.onboardingBack() }
-                Spacer()
-            }
-            .padding(.leading, 28)
-            .padding(.top, 34)
-
-            StepTitle(title: "How'd you find this?", subtitle: "We're a tiny team, and knowing where you heard about us helps a ton.")
-                .padding(.horizontal, 36)
-                .padding(.top, 18)
-
-            VStack(spacing: 9) {
-                ForEach(SourceKind.rows, id: \.self) { row in
-                    HStack(spacing: 8) {
-                        ForEach(row) { kind in
-                            SourceChip(kind: kind, selected: app.selectedSource == kind) {
-                                app.pickSource(kind)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.top, 22)
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct SourceChip: View {
-    let kind: SourceKind
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                SourceIcon(kind: kind, size: 18)
-                Text(kind.rawValue)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(.horizontal, 13)
-            .frame(height: 35)
-            .background(
-                Capsule()
-                    .fill(selected ? Color(hex: 0x2E3550) : Color(hex: 0x1E1F26).opacity(hovering ? 1 : 0.85))
-                    .brightness(hovering ? 0.04 : 0)
-            )
-            .overlay(Capsule().strokeBorder(selected ? Color(hex: 0xC4D6FB) : Color.white.opacity(0.09), lineWidth: selected ? 1.5 : 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
-}
-
-private struct StyleStep: View {
-    @Bindable private var app = AppState.shared
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                BackLink { app.onboardingBack() }
-                Spacer()
-            }
-            .padding(.leading, 28)
-            .padding(.top, 34)
-
-            StepTitle(title: "Pick the style you like", subtitle: "Choose a look.")
-                .padding(.top, 18)
-
-            HStack(spacing: 14) {
-                styleCard(.dreamyCloud, title: "Dreamy Cloud") {
-                    ZStack {
-                        CloudMascot(palette: .blue, width: 70, glow: false).offset(x: -46, y: 6)
-                        CloudMascot(palette: .green, width: 70, glow: false).offset(x: 46, y: 6)
-                        CloudMascot(palette: .coral, width: 82, glow: false).offset(y: -4)
-                    }
-                }
-                styleCard(.puffPals, title: "Puff Pals") {
-                    ZStack {
-                        PuffPal(color: Color(hex: 0xF6D9C6), tuft: Color(hex: 0x4FA3D9), size: 54).offset(x: -46, y: 6)
-                        PuffPal(color: Color(hex: 0xF6D9C6), tuft: Color(hex: 0x3BBF8A), size: 54).offset(x: 46, y: 6)
-                        PuffPal(color: Color(hex: 0xF8DCC8), tuft: Color(hex: 0xF2B940), size: 64).offset(y: -2)
-                    }
-                }
-            }
-            .padding(.top, 26)
-            .padding(.horizontal, 26)
-
-            Spacer(minLength: 0)
-            Button("Continue") { app.onboardingStep = .hello }
-                .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16, horizontalPadding: 24))
-                .padding(.bottom, 40)
-        }
-    }
-
-    private func styleCard<Art: View>(_ style: CharacterStyle, title: String, @ViewBuilder art: () -> Art) -> some View {
-        let selected = app.characterStyle == style
-        return Button { app.characterStyle = style } label: {
-            VStack(spacing: 0) {
-                art()
-                    .frame(height: 120)
-                    .padding(.top, 34)
-                Spacer(minLength: 0)
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.bottom, 26)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 208)
-            .background(SelectionTileBackground(selected: selected, cornerRadius: 16))
-            .overlay(alignment: .topTrailing) {
-                if selected { CheckBadge(size: 22).padding(9) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 

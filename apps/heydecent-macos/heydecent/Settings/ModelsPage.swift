@@ -22,7 +22,7 @@ struct ModelsPage: View {
         if ProviderCatalog.brains.count > 1 {
             ProviderPicker(options: ProviderCatalog.brains.map(\.info), selection: $settings.brainID)
         }
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: Self.columns(2), spacing: 10) {
             ForEach(settings.brain.models) { model in
                 let selected = settings.brainModel.id == model.id
                 Button { settings.brainModels[settings.brain.info.id] = model.id } label: {
@@ -31,17 +31,16 @@ struct ModelsPage: View {
                 .buttonStyle(.plain)
             }
         }
-        Text("Faster models answer sooner. For talking, Haiku keeps the wait around a second.")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.textTertiary.opacity(1.3))
-            .padding(.leading, 4)
+        Footnote(text: settings.brainID == .anthropic
+                 ? "Faster models answer sooner. For talking, Haiku keeps the wait around a second."
+                 : "Faster models answer sooner, which matters most when you're talking.")
 
         // Voice
         SectionLabel(text: "Voice").padding(.top, 8)
         ProviderPicker(options: ProviderCatalog.voices.map(\.info), selection: $settings.voiceID)
         let voiceProvider = ProviderCatalog.voice(settings.voiceID) ?? ProviderCatalog.voices[0]
         if voiceProvider.models.count > 1 {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: Self.columns(3), spacing: 10) {
                 ForEach(voiceProvider.models) { model in
                     let selected = settings.voiceModel(for: voiceProvider).id == model.id
                     Button { settings.voiceModels[voiceProvider.info.id] = model.id } label: {
@@ -52,10 +51,9 @@ struct ModelsPage: View {
             }
         }
         if voiceProvider.info.needsKey, !keys.hasKey(voiceProvider.info.id), !settings.forceMock {
-            Text("No \(voiceProvider.info.name) key yet, so \(Brand.name) speaks with a Mac voice for now.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textTertiary.opacity(1.3))
-                .padding(.leading, 4)
+            Footnote(text: "No \(voiceProvider.info.name) key yet, so \(Brand.name) speaks with a Mac voice for now. Add one below.")
+        } else {
+            Footnote(text: "Pick the voice itself in Settings → Voice.")
         }
 
         // Ears
@@ -75,10 +73,7 @@ struct ModelsPage: View {
                 KeyRow(info: info)
             }
         }
-        Text("Keys are saved in your Mac's Keychain and only ever sent to that provider. There's no \(Brand.name) server in between.")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.textTertiary.opacity(1.3))
-            .padding(.leading, 4)
+        Footnote(text: "Keys are saved in your Mac's Keychain and only ever sent to that provider. There's no \(Brand.name) server in between.")
 
         // Advanced
         SectionLabel(text: "Advanced").padding(.top, 8)
@@ -89,9 +84,14 @@ struct ModelsPage: View {
             LatencyRow()
         }
     }
+
+    private static func columns(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: count)
+    }
 }
 
 // MARK: - Pieces
+
 
 private struct DemoBanner: View {
     let text: String
@@ -145,7 +145,10 @@ private struct ModelTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Text(title).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text(title)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
                 if let badge {
                     Text(badge)
                         .font(.system(size: 10, weight: .bold))
@@ -153,12 +156,18 @@ private struct ModelTile: View {
                         .padding(.horizontal, 6)
                         .frame(height: 16)
                         .background(Capsule().fill(badgeColor.opacity(0.14)))
+                        .fixedSize()
                 }
             }
-            Text(detail).font(.system(size: 11.5)).foregroundStyle(Theme.textTertiary.opacity(1.3)).lineLimit(2)
+            .padding(.trailing, 12) // room for the check badge
+            Text(detail)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textTertiary.opacity(1.3))
+                .lineLimit(2, reservesSpace: true)
         }
         .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(SelectionTileBackground(selected: selected, cornerRadius: 12))
         .overlay(alignment: .topTrailing) {
             if selected { CheckBadge(size: 18).padding(7) }
@@ -173,7 +182,11 @@ private struct KeyRow: View {
     @State private var editing = false
     @State private var checking = false
     @State private var error: String?
+    /// One-off confirmation after a save ("HeyDecent now speaks with ElevenLabs.").
+    @State private var note: String?
+    @FocusState private var fieldFocused: Bool
     private var keys: KeyStore { KeyStore.shared }
+    private var settings: ProviderSettings { ProviderSettings.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -182,52 +195,73 @@ private struct KeyRow: View {
                     Text(info.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                     status
                 }
+                .layoutPriority(-1)
                 Spacer(minLength: 8)
                 if keys.hasKey(info.id), !editing {
-                    Button(checking ? "Checking…" : "Test") { Task { await check() } }
-                        .buttonStyle(WhitePillButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 11))
-                        .disabled(checking)
-                    Button("Replace") { editing = true; draft = "" }
-                        .buttonStyle(WhitePillButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 11))
-                    Button("Remove") { remove() }
-                        .buttonStyle(WhitePillButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 11))
-                } else if !editing {
-                    if let url = info.keyURL {
-                        Button { NSWorkspace.shared.open(url) } label: {
-                            HStack(spacing: 4) { Text("Get a key"); LinkArrow() }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
+                    HStack(spacing: 6) {
+                        Button(checking ? "Checking…" : "Test") { Task { await check() } }
+                            .disabled(checking)
+                        Button("Replace") { startEditing() }
+                        Button("Remove") { remove() }
                     }
-                    Button("Add key") { editing = true }
-                        .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
+                    .buttonStyle(WhitePillButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 11))
+                    .fixedSize()
+                } else if !editing {
+                    HStack(spacing: 14) {
+                        if let url = info.keyURL {
+                            Button { NSWorkspace.shared.open(url) } label: {
+                                HStack(spacing: 4) { Text("Get a key"); LinkArrow() }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                        }
+                        Button("Add key") { startEditing() }
+                            .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
+                    }
+                    .fixedSize()
                 }
             }
             if editing {
                 HStack(spacing: 8) {
+                    // Always a SecureField: the key is never drawn in plain text.
                     SecureField("", text: $draft, prompt: Text(info.keyPlaceholder).foregroundStyle(Theme.textSecondary))
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(Theme.textPrimary)
+                        .focused($fieldFocused)
                         .padding(.horizontal, 10)
                         .frame(height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+                        .background(InsetFieldBackground(focused: fieldFocused))
                         .onSubmit { Task { await save() } }
-                    Button("Cancel") { editing = false; draft = ""; error = nil }
+                        .disabled(checking)
+                    Button("Cancel") { stopEditing() }
                         .buttonStyle(WhitePillButtonStyle(height: 28, fontSize: 12.5, horizontalPadding: 11))
-                    Button(checking ? "Saving…" : "Save") { Task { await save() } }
+                        .fixedSize()
+                    Button(checking ? "Checking…" : "Save") { Task { await save() } }
                         .buttonStyle(CandyButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || checking)
+                        .fixedSize()
                 }
             }
             if let error {
-                Text(error).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.destructive)
+                Text(error)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let note {
+                Text(note)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+        .frame(minHeight: 56)
         .onAppear { keys.loadHints() }
+        .onDisappear { draft = "" }
     }
 
     @ViewBuilder
@@ -247,24 +281,53 @@ private struct KeyRow: View {
                 label("lock.fill", "\(hint) · Saved in Keychain", Theme.textSecondary)
             }
         } else {
-            Text(info.role == .brain ? "Not set. Using demo replies." : "Not set.")
+            Text(missingText)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.textTertiary.opacity(1.3))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private var missingText: String {
+        switch info.role {
+        case .brain: "Not set. Using demo replies."
+        case .voice: "Not set. Using Mac voices."
+        case .ears: "Not set."
         }
     }
 
     private func label(_ icon: String, _ text: String, _ color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.system(size: 10.5, weight: .semibold))
-            Text(text).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+            Text(text)
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
         .foregroundStyle(color)
+        .help(text)
+    }
+
+    private func startEditing() {
+        draft = ""
+        error = nil
+        note = nil
+        editing = true
+        DispatchQueue.main.async { fieldFocused = true }
+    }
+
+    private func stopEditing() {
+        editing = false
+        draft = ""
+        error = nil
     }
 
     private func save() async {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty, !checking else { return }
         error = nil
+        note = nil
         checking = true
         defer { checking = false }
         let result = await validate(key)
@@ -272,6 +335,7 @@ private struct KeyRow: View {
             error = msg
             return
         }
+        let speakingBefore = settings.voice.info.id
         do {
             try keys.save(key, for: info.id)
             keys.checks[info.id] = result
@@ -279,17 +343,29 @@ private struct KeyRow: View {
             editing = false
         } catch {
             self.error = error.localizedDescription
+            return
+        }
+        // A new voice key is a clear "use this voice": switch to it if Mac voices were picked,
+        // and say so when the voice that actually speaks changes.
+        if info.role == .voice {
+            if settings.voiceID != info.id { settings.voiceID = info.id }
+            if settings.voice.info.id != speakingBefore {
+                note = "\(Brand.name) now speaks with \(info.name)."
+            }
         }
     }
 
     private func check() async {
         guard let key = keys.key(for: info.id) else { return }
+        note = nil
         checking = true
         keys.checks[info.id] = await validate(key)
         checking = false
     }
 
     private func remove() {
+        note = nil
+        error = nil
         do { try keys.remove(info.id) } catch { self.error = error.localizedDescription }
     }
 

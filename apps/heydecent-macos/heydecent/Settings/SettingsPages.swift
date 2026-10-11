@@ -88,8 +88,10 @@ struct GeneralPage: View {
             SettingsRow(title: "Show in screen recordings", subtitle: "Let screen sharing and recording tools capture \(Brand.name).") {
                 Toggle("", isOn: $app.showInRecordings).toggleStyle(CandyToggleStyle())
             }
-            SettingsRow(title: "Quick peek on notch hover", subtitle: "Hovering the notch shows your \(Brand.agents) and their latest files. Turn off to open Home straight away.") {
-                Toggle("", isOn: $app.quickPeek).toggleStyle(CandyToggleStyle())
+            if Features.buddies {
+                SettingsRow(title: "Quick peek on notch hover", subtitle: "Hovering the notch shows your \(Brand.agents) and their latest files. Turn off to open Home straight away.") {
+                    Toggle("", isOn: $app.quickPeek).toggleStyle(CandyToggleStyle())
+                }
             }
         }
 
@@ -112,7 +114,7 @@ struct GeneralPage: View {
         SectionLabel(text: "Welcome tour").padding(.top, 8)
         SettingsGroup {
             Button { app.replayTour() } label: {
-                SettingsRow(title: "Replay the welcome tour", subtitle: "Watch the intro video again, then redo the hands-on tour and the interview. \(Brand.name) makes three new \(Brand.agents) from your answers; the ones you have stay.") {
+                SettingsRow(title: "Replay the welcome tour", subtitle: replayTourSubtitle) {
                     Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
@@ -128,6 +130,23 @@ struct GeneralPage: View {
             }
             .buttonStyle(.plain)
         }
+
+        // Quit lives on the Account page when accounts exist.
+        if !Features.accounts {
+            SettingsGroup {
+                Button { NSApp.terminate(nil) } label: {
+                    SettingsRow(title: "Quit \(Brand.name)", titleColor: Theme.destructive).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var replayTourSubtitle: String {
+        Features.buddies
+            ? "Watch the intro video again, then redo the hands-on tour and the interview. \(Brand.name) makes three new \(Brand.agents) from your answers; the ones you have stay."
+            : "Watch the intro video again, then redo the hands-on tour."
     }
 
     private func linkRow(_ title: String, _ subtitle: String?, action: @escaping () -> Void) -> some View {
@@ -222,55 +241,85 @@ struct InvitePage: View {
 // MARK: - Voice
 
 struct VoicePage: View {
-    @Bindable private var app = AppState.shared
+    @Bindable private var settings = ProviderSettings.shared
+    @State private var voices: [TTSVoice] = []
+    @State private var voicesProvider: ProviderID?
+    /// Bumped when the app comes back to the front (e.g. after downloading voices in System Settings).
+    @State private var reloadToken = 0
     private let speeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5]
+    /// ElevenLabs only renders roughly this range; faster/slower picks play at the nearest limit.
+    private static let elevenLabsSpeeds: ClosedRange<Double> = 0.7...1.2
+
+    /// The provider that actually speaks (a keyed voice without a key falls back to Mac voices).
+    private var provider: any TTSProvider { settings.voice }
+    private var isElevenLabs: Bool { provider.info.id == .elevenLabs }
 
     var body: some View {
         PageHeader(title: "Voice", subtitle: "The voice \(Brand.name) answers in, and how fast it talks.")
         SectionLabel(text: "Speech speed").padding(.top, 8)
         HStack(spacing: 6) {
             ForEach(speeds, id: \.self) { speed in
-                let selected = app.speechSpeed == speed
-                Button { app.speechSpeed = speed } label: {
+                let selected = settings.speechSpeed == speed
+                let clamped = isClamped(speed)
+                Button { settings.speechSpeed = speed } label: {
                     Text(label(speed))
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(selected ? Color.black : Theme.textSecondary)
+                        .foregroundStyle(selected ? Color.black : Theme.textSecondary.opacity(clamped ? 0.5 : 1))
                         .frame(width: 40, height: 24)
                         .background {
                             if selected { CandyCapsule(outerRing: false) } else { Capsule().fill(Color(hex: 0x333335)) }
                         }
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .help(clamped ? "\(provider.info.name) plays this at \(label(clampedSpeed(speed)))" : "")
             }
         }
         .padding(8)
         .background(GroupBackground(cornerRadius: 12))
         .fixedSize()
-        Text("Takes effect on the next spoken reply.")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.textTertiary.opacity(1.3))
-            .padding(.leading, 4)
+        Footnote(text: isElevenLabs
+                 ? "\(provider.info.name) only goes from \(label(Self.elevenLabsSpeeds.lowerBound)) to \(label(Self.elevenLabsSpeeds.upperBound)), so dimmed speeds play at the nearest limit."
+                 : "Takes effect on the next spoken reply.")
 
         SectionLabel(text: "Voice").padding(.top, 8)
+        SettingsGroup {
+            Button { AppState.shared.homeRoute = .settings(.models) } label: {
+                SettingsRow(title: sourceTitle, subtitle: sourceSubtitle) {
+                    HStack(spacing: 4) {
+                        Text("Models & Keys").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+                    }
+                    .fixedSize()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-            ForEach(VoiceOption.all) { voice in
-                let selected = app.voiceName == voice.name
+            ForEach(voices) { voice in
+                let selected = settings.voiceChoice(for: provider) == voice.id
+                let look = VoiceLook(voiceID: voice.id)
                 Button {
-                    app.voiceName = voice.name
-                    CursorModel.shared.say("hi! i'm \(voice.name.lowercased()) (ˆ▽ˆ)", hold: 1.6)
+                    settings.voiceChoices[provider.info.id] = voice.id
+                    VoicePreview.play("hi! i'm \(voice.name.lowercased()) (ˆ▽ˆ)")
                 } label: {
                     VStack(spacing: 5) {
-                        Image(systemName: voice.symbol)
+                        Image(systemName: look.symbol)
                             .font(.system(size: 20))
-                            .foregroundStyle(voice.color)
+                            .foregroundStyle(look.color)
                             .frame(height: 26)
                         Text(voice.name)
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Text(voice.detail)
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.textTertiary.opacity(1.3))
+                            .lineLimit(1)
                     }
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 112)
                     .background(SelectionTileBackground(selected: selected, cornerRadius: 14))
@@ -278,18 +327,108 @@ struct VoicePage: View {
                         if selected { CheckBadge(size: 20).padding(7) }
                     }
                     .contentShape(Rectangle())
+                    .help(voice.detail.isEmpty ? voice.name : "\(voice.name) · \(voice.detail)")
                 }
                 .buttonStyle(.plain)
             }
         }
-        Text("Tap a voice to hear it. The pick applies to future spoken replies.")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.textTertiary.opacity(1.3))
-            .padding(.leading, 4)
+        .task(id: "\(provider.info.id.rawValue)#\(reloadToken)") { await loadVoices() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            reloadToken += 1
+        }
+        Footnote(text: "Tap a voice to hear it. The pick applies to future spoken replies.")
+
+        if !provider.info.needsKey {
+            SettingsGroup {
+                Button { AppleVoiceProvider.openVoiceSettings() } label: {
+                    SettingsRow(title: "Get better voices", subtitle: "Premium and Enhanced Mac voices sound far more natural than the standard ones. Download them in System Settings, then pick one here.") {
+                        LinkArrow()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var sourceTitle: String {
+        provider.info.needsKey ? "Voices from \(provider.info.name)" : provider.info.name
+    }
+
+    private var sourceSubtitle: String {
+        if let picked = ProviderCatalog.voice(settings.voiceID), picked.info.id != provider.info.id {
+            return "Add your \(picked.info.name) key in Models & Keys to use its voices."
+        }
+        return provider.info.blurb
+    }
+
+    private func loadVoices() async {
+        let current = provider
+        if voicesProvider != current.info.id {
+            voices = current.builtInVoices
+            voicesProvider = current.info.id
+        }
+        let fetched = await current.voices(key: settings.key(for: current.info.id))
+        guard !Task.isCancelled else { return }
+        voices = fetched.isEmpty ? current.builtInVoices : fetched
+    }
+
+    private func isClamped(_ speed: Double) -> Bool {
+        isElevenLabs && !Self.elevenLabsSpeeds.contains(speed)
+    }
+
+    private func clampedSpeed(_ speed: Double) -> Double {
+        min(max(speed, Self.elevenLabsSpeeds.lowerBound), Self.elevenLabsSpeeds.upperBound)
     }
 
     private func label(_ speed: Double) -> String {
-        speed == 1 ? "1x" : (speed.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(speed))x" : "\(speed)x".replacingOccurrences(of: "0.", with: "0."))
+        var text = String(format: "%.2f", speed)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return "\(text)x"
+    }
+}
+
+/// A stable icon and color for a voice, so the same voice always looks the same.
+private struct VoiceLook {
+    let symbol: String
+    let color: Color
+
+    private static let palette: [(String, Color)] = [
+        ("tree.fill", Color(hex: 0x6FCF7F)),
+        ("water.waves", Color(hex: 0x6EA8FF)),
+        ("circle.grid.cross.fill", Color(hex: 0xB9BCC6)),
+        ("cloud.fill", Color(hex: 0x9EA3AE)),
+        ("music.note", Color(hex: 0xB57CF2)),
+        ("heart.fill", Color(hex: 0xF26B6B)),
+        ("dot.radiowaves.left.and.right", Color(hex: 0x6EA8FF)),
+        ("leaf.fill", Color(hex: 0x7ED38B)),
+        ("sparkle", Color(hex: 0xF2D16B)),
+        ("text.bubble.fill", Color(hex: 0xF5A04B)),
+        ("moon.stars.fill", Color(hex: 0x8FA2F5)),
+        ("sun.max.fill", Color(hex: 0xF5C04B)),
+    ]
+
+    init(voiceID: String) {
+        // FNV-1a: stable across launches (Swift's hashValue is not).
+        var hash: UInt32 = 2_166_136_261
+        for byte in voiceID.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
+        let pick = Self.palette[Int(hash % UInt32(Self.palette.count))]
+        symbol = pick.0
+        color = pick.1
+    }
+}
+
+/// Small grey note under a settings block.
+struct Footnote: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.textTertiary.opacity(1.3))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 4)
     }
 }
 
@@ -297,24 +436,38 @@ struct VoicePage: View {
 
 struct MicrophonePage: View {
     @Bindable private var app = AppState.shared
-    private let devices = ["System Default", "AirPods Pro", "MacBook Pro Microphone"]
+    /// Mirrors `MicMonitor.shared.selectedDeviceUID` so the checkmark redraws right away.
+    @State private var selectedUID: String? = MicMonitor.shared.selectedDeviceUID
 
     var body: some View {
         PageHeader(title: "Microphone", subtitle: "Which microphone \(Brand.name) listens through.")
         SectionLabel(text: "Input device").padding(.top, 8)
         SettingsGroup {
-            ForEach(devices, id: \.self) { device in
-                Button { app.inputDevice = device } label: {
+            ForEach(MicChoices.all) { choice in
+                let selected = MicChoices.effectiveUID(selectedUID) == choice.uid
+                Button {
+                    MicMonitor.shared.selectedDeviceUID = choice.uid
+                    selectedUID = choice.uid
+                } label: {
                     HStack(spacing: 12) {
                         ZStack {
                             Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1.5)
-                            if app.inputDevice == device {
+                            if selected {
                                 Circle().fill(LinearGradient(colors: [Theme.candy0, Theme.candy2], startPoint: .top, endPoint: .bottom))
                                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.candyBorder)
                             }
                         }
                         .frame(width: 18, height: 18)
-                        Text(device).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                        Text(choice.name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        if choice.uid == nil, let device = MicChoices.systemDefaultDevice {
+                            Text(device.name)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.textTertiary.opacity(1.3))
+                                .lineLimit(1)
+                        }
                         Spacer()
                     }
                     .padding(.horizontal, 14)
@@ -324,6 +477,8 @@ struct MicrophonePage: View {
                 .buttonStyle(.plain)
             }
         }
+        .onAppear { selectedUID = MicMonitor.shared.selectedDeviceUID }
+        Footnote(text: "Built-in and wired mics work best. Bluetooth headsets can sound muffled while they listen.")
 
         SectionLabel(text: "Test").padding(.top, 8)
         VStack(alignment: .leading, spacing: 8) {
@@ -352,6 +507,11 @@ struct MicrophonePage: View {
 
 struct DictationPage: View {
     @Bindable private var app = AppState.shared
+    @Bindable private var settings = ProviderSettings.shared
+    @State private var newWord = ""
+    @FocusState private var fieldFocused: Bool
+    /// Only English (US) for now. The language grid stays here for when more languages ship.
+    private let showsLanguagePicker = false
 
     private var languages: [LanguageOption] {
         let q = app.languageSearch.lowercased()
@@ -359,8 +519,65 @@ struct DictationPage: View {
     }
 
     var body: some View {
-        PageHeader(title: "Dictation", subtitle: "Languages and the words \(Brand.name) should spell right.")
+        PageHeader(title: "Dictation", subtitle: "The language \(Brand.name) listens for, and the words it should spell right.")
         SectionLabel(text: "Language").padding(.top, 8)
+        if showsLanguagePicker {
+            languagePicker
+        } else {
+            SettingsGroup {
+                SettingsRow(title: "Language", subtitle: "More languages are on the way.") {
+                    Text("English (US)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+
+        SectionLabel(text: "Words to spell right").padding(.top, 8)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Names, products and jargon \(Brand.name) should hear and spell right.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textTertiary.opacity(1.3))
+                .fixedSize(horizontal: false, vertical: true)
+            if settings.vocabulary.isEmpty {
+                Text("No words yet. Try your name, your company or a product you use.")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                ChipFlow(spacing: 6) {
+                    ForEach(settings.vocabulary, id: \.self) { word in
+                        WordChip(word: word) { settings.vocabulary.removeAll { $0 == word } }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                    TextField("", text: $newWord, prompt: Text("Add a word, then press Return").foregroundStyle(Theme.textSecondary))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textPrimary)
+                        .focused($fieldFocused)
+                        .onSubmit(addWord)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(InsetFieldBackground(focused: fieldFocused))
+                Button("Add", action: addWord)
+                    .buttonStyle(WhitePillButtonStyle(height: 28, fontSize: 13, horizontalPadding: 14))
+                    .disabled(cleaned(newWord).isEmpty)
+                    .opacity(cleaned(newWord).isEmpty ? 0.5 : 1)
+                    .fixedSize()
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GroupBackground())
+    }
+
+    private var languagePicker: some View {
         VStack(spacing: 0) {
             SettingsRow(title: "Auto-detect language", subtitle: "\(Brand.name) figures out the language as you speak.") {
                 Toggle("", isOn: $app.autoDetectLanguage).toggleStyle(CandyToggleStyle())
@@ -394,6 +611,100 @@ struct DictationPage: View {
             .padding(14)
         }
         .background(GroupBackground())
+    }
+
+    private func cleaned(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private func addWord() {
+        let word = cleaned(newWord)
+        guard !word.isEmpty else { return }
+        if !settings.vocabulary.contains(where: { $0.caseInsensitiveCompare(word) == .orderedSame }) {
+            settings.vocabulary.append(word)
+        }
+        newWord = ""
+    }
+}
+
+private struct WordChip: View {
+    let word: String
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(word)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(hovering ? Theme.textPrimary : Theme.textSecondary)
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(Color.white.opacity(hovering ? 0.14 : 0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help("Remove “\(word)”")
+        }
+        .padding(.leading, 11)
+        .padding(.trailing, 5)
+        .frame(height: 26)
+        .background(Capsule().fill(Color(hex: 0x333335)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+    }
+}
+
+/// Lays chips out left to right, wrapping onto new lines.
+private struct ChipFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = arrange(width: bounds.width, subviews: subviews)
+        for row in rows {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var y: CGFloat = 0
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if needed > width, !current.indices.isEmpty {
+                rows.append(current)
+                current = Row(y: current.y + current.height + spacing)
+            }
+            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.indices.append(index)
+        }
+        if !current.indices.isEmpty { rows.append(current) }
+        return rows
     }
 }
 

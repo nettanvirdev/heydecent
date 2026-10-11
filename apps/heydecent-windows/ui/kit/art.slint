@@ -1,0 +1,290 @@
+// Characters and marks (03-components.md § Characters & marks; macOS Design/Mascots.swift).
+
+import { Theme, Palette, Palettes } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+
+// Shared clock so every looping thing (blink, bob, nudge) is time-driven, never a layout animation.
+global Clock {
+    out property <duration> now: animation-tick();
+}
+
+// Union of a rounded body and five lumps, in a 100 × 72 box (H = 0.72 W).
+export global Shapes {
+    out property <string> cloud: "M38.00 15.84 L62.00 15.84 A36.00 26.64 0 0 1 98.00 42.48 L98.00 42.48 A36.00 26.64 0 0 1 62.00 69.12 L38.00 69.12 A36.00 26.64 0 0 1 2.00 42.48 L2.00 42.48 A36.00 26.64 0 0 1 38.00 15.84 Z M46.00 21.60 A20.00 16.56 0 1 1 6.00 21.60 A20.00 16.56 0 1 1 46.00 21.60 Z M68.00 14.40 A22.00 18.22 0 1 1 24.00 14.40 A22.00 18.22 0 1 1 68.00 14.40 Z M86.00 17.28 A20.00 16.56 0 1 1 46.00 17.28 A20.00 16.56 0 1 1 86.00 17.28 Z M97.00 27.36 A17.00 14.08 0 1 1 63.00 27.36 A17.00 14.08 0 1 1 97.00 27.36 Z M29.00 31.68 A15.00 12.42 0 1 1 -1.00 31.68 A15.00 12.42 0 1 1 29.00 31.68 Z";
+    // right-pointing rounded triangles: the companion cursor (14 × 16, r 2.5), the cursor-color tile
+    // (24 × 27, r 2.5) and the hero (0.9 S × S, r 0.09 S, drawn in a 90 × 100 box)
+    out property <string> cursor: "M0.000 4.308 A2.500 2.500 0 0 1 3.740 2.137 L10.201 5.829 A2.500 2.500 0 0 1 10.201 10.171 L3.740 13.863 A2.500 2.500 0 0 1 0.000 11.692 Z";
+    out property <string> cursor-tile: "M0.000 4.275 A2.500 2.500 0 0 1 3.726 2.096 L20.126 11.321 A2.500 2.500 0 0 1 20.126 15.679 L3.726 24.904 A2.500 2.500 0 0 1 0.000 22.725 Z";
+    out property <string> hero: "M0.000 15.296 A9.000 9.000 0 0 1 13.371 7.428 L75.839 42.133 A9.000 9.000 0 0 1 75.839 57.867 L13.371 92.572 A9.000 9.000 0 0 1 0.000 84.704 Z";
+    // "^" eye, 15 × 6, centred in a square 24 box (thin viewboxes collapse the stroke to a dot)
+    out property <string> eye: "M4.5 14.7 C6.3 11.5 8.6 9.83 11.4 9.7 C14.2 9.83 16.5 11.5 18.3 14.7";
+}
+
+export component HappyEye {
+    in property <length> stroke-px;
+    in property <float> lid: 1;
+    Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.width * 24 / 15;
+        height: self.width;
+        transform-scale-y: root.lid;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: Shapes.eye;
+        fill: transparent;
+        stroke: white;
+        stroke-width: root.stroke-px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+// The Dreamy Cloud character: `^ ^` eyes, optional paws, blink and bob.
+export component CloudMascot {
+    in property <int> palette;
+    in property <length> size: 160px;           // width; height is 0.72 of it
+    in property <bool> paws;
+    in property <bool> glow: true;
+    in property <bool> bob;
+    in property <float> seed: 0.37;            // de-syncs blinks between clouds
+    private property <Palette> p: Palettes.get(root.palette);
+    private property <float> t: root.bob ? Clock.now / 1s : 0;
+    // a blink every ~3.7 s: close over 0.08 s, open over 0.1 s
+    private property <float> blink-phase: Math.mod(root.t + root.seed * 3.7, 3.7);
+    private property <float> lid: !root.bob ? 1
+        : self.blink-phase < 0.08 ? 1 - 0.8 * self.blink-phase / 0.08
+        : self.blink-phase < 0.18 ? 0.2 + 0.8 * (self.blink-phase - 0.08) / 0.1 : 1;
+
+    width: root.size;
+    height: root.size * 0.72;
+
+    body := Rectangle {
+        y: root.bob ? -root.size * 0.025 * (Math.sin(root.t * 360deg / 3.2) + 1) / 2 : 0;
+        // glow: a soft halo the colour of the palette
+        if root.glow: Rectangle {
+            x: root.size * 0.06; y: root.height * 0.22;
+            width: root.size * 0.88; height: root.height * 0.7;
+            border-radius: self.height / 2;
+            background: root.p.glow.with-alpha(0.25);
+            drop-shadow-color: root.p.glow.with-alpha(0.75);
+            drop-shadow-blur: root.size * 0.09;
+        }
+        Path {
+            width: root.size;
+            height: root.height;
+            viewbox-width: 100;
+            viewbox-height: 72;
+            commands: Shapes.cloud;
+            fill: @linear-gradient(111deg, root.p.light 0%, root.p.body 50%, root.p.shade 100%);
+        }
+        // soft highlight up-left
+        Rectangle {
+            x: root.size * 0.08; y: root.height * 0.14;
+            width: root.size * 0.46; height: root.height * 0.46;
+            border-radius: self.width / 2;
+            background: @radial-gradient(circle, #ffffff59 0%, #ffffff00 70%);
+        }
+        // eyes
+        for side in [-1, 1]: HappyEye {
+            width: root.size * 0.15;
+            height: root.size * 0.06;
+            lid: root.lid;
+            x: root.size / 2 + side * root.size * 0.135 - self.width / 2;
+            y: root.height / 2 + root.height * 0.10 - self.height / 2;
+            stroke-px: Math.max(2px, root.size * 0.05);
+        }
+        if root.paws: Rectangle {
+            for side in [-1, 1]: Rectangle {
+                width: root.size * 0.16;
+                height: root.size * 0.09;
+                x: root.size / 2 + side * root.size * 0.27 - self.width / 2;
+                y: root.height - self.height / 2;
+                border-radius: self.height / 2;
+                background: @linear-gradient(180deg, root.p.light 0%, root.p.body 100%);
+                drop-shadow-color: #0000002e;
+                drop-shadow-blur: 1px;
+                drop-shadow-offset-y: 1px;
+            }
+        }
+    }
+}
+
+// Original "Puff Pals" character: tufted ring, round face, big eyes.
+export component PuffPal {
+    in property <color> face;
+    in property <color> tuft;
+    in property <length> size: 70px;
+    width: root.size;
+    height: root.size;
+    for i in 9: Rectangle {
+        property <angle> a: i * 40deg;
+        width: root.size * 0.36;
+        height: self.width;
+        x: root.size / 2 + Math.cos(self.a) * root.size * 0.34 - self.width / 2;
+        y: root.size / 2 + Math.sin(self.a) * root.size * 0.34 - self.height / 2;
+        border-radius: self.width / 2;
+        background: root.tuft;
+    }
+    Rectangle {
+        width: root.size * 0.78;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @radial-gradient(circle, root.face.with-alpha(0.85) 0%, root.face 100%);
+    }
+    for side in [-1, 1]: Rectangle {
+        width: root.size * 0.22;
+        height: root.size * 0.26;
+        x: root.size / 2 + side * root.size * 0.15 - self.width / 2;
+        y: root.size / 2 - root.size * 0.02 - self.height / 2;
+        Rectangle { border-radius: self.width / 2; background: white; }
+        Rectangle {
+            width: root.size * 0.14; height: self.width;
+            y: (parent.height - self.height) / 2 + root.size * 0.02;
+            border-radius: self.width / 2;
+            background: #1B1B2A;
+        }
+        Rectangle {
+            width: root.size * 0.05; height: self.width;
+            x: (parent.width - self.width) / 2 - root.size * 0.03;
+            y: (parent.height - self.height) / 2 - root.size * 0.02;
+            border-radius: self.width / 2;
+            background: white;
+        }
+    }
+    Rectangle {
+        width: root.size * 0.12;
+        height: root.size * 0.035;
+        y: root.size / 2 + root.size * 0.2 - self.height / 2;
+        border-radius: self.height / 2;
+        background: #5A2E2EBF;
+    }
+}
+
+// The floating companion cursor shape, with its glow.
+export component PointerTriangle {
+    in property <color> color: Theme.cursor-blue;
+    in property <bool> tile;          // the 24 × 27 one on Settings › Cursor
+    in property <length> glow: 5px;
+    width: root.tile ? 24px : 14px;
+    height: root.tile ? 27px : 16px;
+    Rectangle {
+        x: parent.width * 0.15; y: parent.height * 0.25;
+        width: parent.width * 0.5; height: parent.height * 0.5;
+        border-radius: self.width / 2;
+        background: root.color.with-alpha(0.35);
+        drop-shadow-color: root.color.with-alpha(0.75);
+        drop-shadow-blur: root.glow;
+    }
+    Path {
+        viewbox-width: root.tile ? 24 : 14;
+        viewbox-height: root.tile ? 27 : 16;
+        commands: root.tile ? Shapes.cursor-tile : Shapes.cursor;
+        fill: root.color;
+    }
+}
+
+// The big glowing triangle on Welcome, Hello and the last tour step. Static on purpose.
+export component HeroTriangle {
+    in property <length> size: 64px;
+    in property <length> glow: 70px;
+    width: 2 * root.glow;
+    height: 2 * root.glow;
+    Rectangle {
+        width: 2 * root.glow;
+        height: 2 * root.glow;
+        border-radius: root.glow;
+        background: @radial-gradient(circle, Theme.hero-blue.with-alpha(0.55) 0%, Theme.hero-blue.with-alpha(0) 70%);
+    }
+    Rectangle {
+        x: (parent.width - root.size * 0.9) / 2 + root.size * 0.08;
+        y: (parent.height - root.size) / 2;
+        width: root.size * 0.9;
+        height: root.size;
+        Rectangle {
+            x: parent.width * 0.12; y: parent.height * 0.25;
+            width: parent.width * 0.5; height: parent.height * 0.5;
+            border-radius: self.width / 2;
+            background: Theme.hero-blue.with-alpha(0.5);
+            drop-shadow-color: Theme.hero-blue.with-alpha(0.8);
+            drop-shadow-blur: root.size * 0.18;
+        }
+        Path {
+            viewbox-width: 90;
+            viewbox-height: 100;
+            commands: Shapes.hero;
+            fill: @linear-gradient(180deg, #3F7CFA 0%, #2A62EE 100%);
+        }
+    }
+}
+
+// A Buddy's round avatar (cloud on a pastel disc), or the Suggestions sparkle.
+export component AgentAvatar {
+    in property <int> palette;
+    in property <color> background;
+    in property <bool> suggestions;
+    in property <length> size: 44px;
+    in property <bool> ring;
+    private property <Palette> p: Palettes.get(root.palette);
+    width: root.size;
+    height: root.size;
+
+    if root.ring: Rectangle {
+        border-radius: root.size / 2;
+        background: root.p.glow.with-alpha(0.4);
+        drop-shadow-color: root.p.glow.with-alpha(0.85);
+        drop-shadow-blur: root.size * 0.22;
+    }
+    Rectangle {
+        border-radius: root.size / 2;
+        clip: true;
+        background: root.suggestions ? @linear-gradient(135deg, #F69BC7 0%, #B689EE 50%, #8D8EF0 100%) : root.background;
+        if root.suggestions: Icon {
+            glyph: Icons.sparkles;
+            size: root.size * 0.5;
+            color: white;
+        }
+        if !root.suggestions: CloudMascot {
+            y: (parent.height - self.height) / 2 + root.size * 0.02;
+            palette: root.palette;
+            size: root.size * 0.74;
+            glow: false;
+        }
+    }
+    if root.ring: Rectangle {
+        border-radius: root.size / 2;
+        border-width: Math.max(2px, root.size * 0.07);
+        border-color: #ffffffeb;
+    }
+}
+
+// Brand mark: a zig-zag wave with a caret.
+export component BrandLogo {
+    in property <length> size: 22px;
+    width: root.size * 1.3;
+    height: root.size * 0.8;
+    Path {
+        viewbox-width: 130;
+        viewbox-height: 80;
+        commands: "M0 49.6 L31.2 17.6 L67.6 65.6 L91 65.6 M85.8 33.6 L107.9 11.2 L130 33.6";
+        fill: transparent;
+        stroke: Theme.text-primary;
+        stroke-width: root.size * 0.12;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+// The glossy unread count on the notch.
+export component UnreadBadge {
+    in property <int> count;
+    width: 17px;
+    height: 17px;
+    Rectangle {
+        border-radius: 8.5px;
+        background: @linear-gradient(180deg, #DCE7FB 0%, #B4CCF4 100%);
+        border-width: 1.2px;
+        border-color: #4E6FE0;
+    }
+    Text { text: root.count; font-size: 11px; font-weight: 700; color: black; }
+}

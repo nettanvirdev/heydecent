@@ -1,0 +1,193 @@
+// Home: an 874 × 560 window that grows out of the notch and stays attached to it (04-screens.md § G;
+// macOS HomeContainer.swift). The notch column flows into the body through concave fillets.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { IconButton, WhitePill } from "../kit/buttons.slint";
+import { ShortcutKeyLabel } from "../kit/controls.slint";
+import { S, Modal } from "../state.slint";
+import { HomeSidebar } from "sidebar.slint";
+import { SuggestionsView } from "suggestions.slint";
+import { AgentDetail } from "chat.slint";
+import { HomeModal } from "modals.slint";
+import { SettingsSidebar, SettingsContent } from "../settings/settings.slint";
+
+// Concave quarter that rounds the inside corner where the column meets the body.
+component Fillet inherits Path {
+    in property <bool> right;
+    width: 10px;
+    height: 10px;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    commands: root.right ? "M0 0 C0 6.67 3.33 10 10 10 L-0.5 10 L-0.5 0 Z" : "M10 0 C10 6.67 6.67 10 0 10 L10.5 10 L10.5 0 Z";
+    fill: black;
+}
+
+component ShortcutRow {
+    in property <string> title;
+    in property <string> verb;
+    in property <[string]> keys;
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: root.title; font-size: 12px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: root.verb; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; }
+        for k in root.keys: ShortcutKeyLabel { text: k; }
+    }
+}
+
+// The ⓘ popover: the three shortcuts and a way to change them.
+component ShortcutsPopover {
+    width: 300px;
+    height: body.preferred-height + 8px;
+    Rectangle {
+        y: 8px;
+        height: parent.height - 8px;
+        border-radius: 10px;
+        background: #2C2C2E;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 6px;
+    }
+    // arrow pointing up at the button
+    Path {
+        x: (parent.width - 16px) / 2;
+        y: 0;
+        width: 16px;
+        height: 9px;
+        viewbox-width: 16;
+        viewbox-height: 9;
+        commands: "M0 9 L8 1 L16 9 Z";
+        fill: #2C2C2E;
+    }
+    body := VerticalLayout {
+        y: 8px;
+        height: self.preferred-height;
+        padding: 14px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 6px;
+            Icon { y: (parent.height - self.height) / 2; glyph: Icons.keyboard; size: 15px; color: Theme.text-primary; stroke-width: 1.6px; }
+            Text { text: "Shortcuts"; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            WhitePill {
+                text: "Edit"; icon: Icons.gear; height: 22px; font-size: 11.5px; padding-x: 10px;
+                clicked => { S.shortcuts-popover = false; S.open-settings(4); }
+            }
+        }
+        ShortcutRow { title: "Talk"; verb: "Hold"; keys: S.keys-talk; }
+        ShortcutRow { title: "Text"; verb: "Double-tap"; keys: [S.keys-text[0]]; }
+        ShortcutRow { title: "Dictate"; verb: "Hold"; keys: S.keys-dictate; }
+    }
+}
+
+export component Home {
+    private property <length> cw: S.hw-w;
+    private property <length> ch: S.hw-h;
+    private property <float> p: S.home-grow;
+    width: 874px;
+    height: root.ch + 560px;
+
+    // grow out of the notch (and collapse back into it): scale from the top centre, landing on the
+    // notch's own size. The black body stays solid almost to the end, so you watch it shrink into
+    // the notch; only the window's contents fade (macOS hides the squash with a blur Slint lacks).
+    transform-origin: { x: self.width / 2, y: 0 };
+    transform-scale-x: 0.25 + 0.75 * root.p;
+    transform-scale-y: 0.06 + 0.94 * root.p;
+    opacity: Math.min(1, root.p * 12);
+
+    // silhouette: column + ears + fillets + body (black base and shadow)
+    Rectangle {
+        x: (parent.width - root.cw) / 2;
+        y: 0;
+        width: root.cw;
+        height: root.ch + 1px;
+        background: black;
+    }
+    Path {
+        x: (parent.width - root.cw) / 2 - 6px; y: 0; width: 6px; height: 6px;
+        viewbox-width: 6; viewbox-height: 6;
+        commands: "M0 0 C4 0 6 2 6 6 L6 -0.5 L0 -0.5 Z"; fill: black;
+    }
+    Path {
+        x: (parent.width + root.cw) / 2; y: 0; width: 6px; height: 6px;
+        viewbox-width: 6; viewbox-height: 6;
+        commands: "M6 0 C2 0 0 2 0 6 L0 -0.5 L6 -0.5 Z"; fill: black;
+    }
+    Fillet { x: (parent.width - root.cw) / 2 - 10px; y: root.ch - 10px; }
+    Fillet { x: (parent.width + root.cw) / 2; y: root.ch - 10px; right: true; }
+    Rectangle {
+        y: root.ch;
+        height: 560px;
+        border-radius: 20px;
+        background: black;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 26px;
+        drop-shadow-offset-y: 14px;
+    }
+
+    // the window itself
+    body := Rectangle {
+        y: root.ch;
+        height: 560px;
+        border-radius: 20px;
+        clip: true;
+        opacity: Math.max(0, Math.min(1, (root.p - 0.3) / 0.5));
+
+        // detail background
+        Rectangle { background: @linear-gradient(180deg, #000000 0%, #141414 18%, #1C1C1C 50%, #1E1E1E 100%); }
+
+        HorizontalLayout {
+            if S.route-settings: SettingsSidebar { }
+            if !S.route-settings && !S.sidebar-collapsed && !S.preview-open: sidebar := HomeSidebar { }
+            Rectangle {
+                horizontal-stretch: 1;
+                if S.route-settings: SettingsContent { }
+                if !S.route-settings && S.selected-id == "suggestions": SuggestionsView { }
+                if !S.route-settings && S.selected-id != "suggestions": AgentDetail {
+                    agent: S.current-agent;
+                }
+            }
+        }
+
+        // window controls
+        HorizontalLayout {
+            y: 14px;
+            height: 30px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 4px;
+            if S.sidebar-collapsed && !S.route-settings && !S.preview-open: IconButton {
+                icon: Icons.sidebar-left; size: 14px; frame: 30px; tooltip: "Show sidebar";
+                clicked => { S.sidebar-collapsed = false; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if !(S.profile-open && !S.route-settings) && !S.preview-open: IconButton {
+                icon: Icons.compact; size: 14px; frame: 30px; tooltip: "Compact view";
+                clicked => { S.compact-view(); }
+            }
+            if !(S.profile-open && !S.route-settings) && !S.preview-open: IconButton {
+                icon: Icons.xmark; size: 15px; frame: 30px; tooltip: "Close";
+                clicked => { S.close-home(); }
+            }
+        }
+
+        // modals dim the window
+        if S.modal != Modal.none: Rectangle {
+            background: #00000073;
+            TouchArea { clicked => { S.modal = Modal.none; } }
+            HomeModal { }
+        }
+    }
+
+    // the ⓘ popover hangs below the button, outside the window like an NSPopover
+    if S.shortcuts-popover && !S.route-settings && !S.sidebar-collapsed && !S.preview-open: Rectangle {
+        TouchArea { clicked => { S.shortcuts-popover = false; } }
+        ShortcutsPopover {
+            x: 187px - self.width / 2;
+            y: root.ch + 560px - 31px + 14px + 2px;
+        }
+    }
+}

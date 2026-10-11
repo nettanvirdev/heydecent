@@ -1,0 +1,648 @@
+// Settings inside the Home window (04-screens.md § H; macOS SettingsView.swift + SettingsPages.swift),
+// with the Windows wording from 09-windows-port-guide.md § 9.
+
+import { Theme, Brand, Palettes } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { CandyButton, CandyCapsule, DarkCapsule, WhitePill } from "../kit/buttons.slint";
+import { CandyToggle, SectionLabel, SettingsGroup, SettingsRow, Divider, LinkArrow, PageHeader, SearchField,
+    SelectionTile, CheckBadge, GroupBackground, MicMeter, ShortcutKeyLabel } from "../kit/controls.slint";
+import { PointerTriangle } from "../kit/art.slint";
+import { IntegrationIcon } from "../kit/brands.slint";
+import { S, Modal } from "../state.slint";
+
+export global SettingsInfo {
+    // no accounts on Windows: no Account or Invite & Earn pages
+    out property <[string]> titles: ["General", "Voice", "Microphone", "Dictation", "Shortcuts", "Cursor", "Agents", "Integrations"];
+    out property <[Glyph]> icons: [Icons.gear-fill, Icons.waveform, Icons.mic-fill,
+        Icons.dictation, Icons.command, Icons.cursor-arrow, Icons.hexagrid-fill, Icons.puzzle-fill];
+}
+
+component SidebarItem {
+    in property <int> section;
+    private property <bool> selected: S.section == root.section;
+    height: 40px;
+    accessible-role: tab;
+    accessible-label: SettingsInfo.titles[root.section];
+    accessible-action-default => { S.set-section(root.section); }
+    Rectangle {
+        border-radius: 9px;
+        background: root.selected ? Theme.sidebar-selected : touch.has-hover ? #ffffff0d : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        Rectangle {
+            width: 18px;
+            Icon {
+                glyph: SettingsInfo.icons[root.section];
+                size: 15px;
+                color: root.selected ? Theme.text-primary : Theme.text-secondary;
+                stroke-width: 1.7px;
+            }
+        }
+        Text {
+            text: SettingsInfo.titles[root.section];
+            font-size: 13.5px;
+            font-weight: root.selected ? 600 : 500;
+            color: root.selected ? Theme.text-primary : #C4C4C9;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.set-section(root.section); } }
+}
+
+component GroupLabel {
+    in property <string> text;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-top: 18px;
+        padding-bottom: 6px;
+        Text { text: root.text.to-uppercase(); font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: Theme.text-tertiary; }
+    }
+}
+
+export component SettingsSidebar inherits Rectangle {
+    width: 200px;
+    background: Theme.sidebar;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-top: 26px;
+            padding-bottom: 18px;
+            spacing: 12px;
+            alignment: start;
+            DarkCapsule {
+                text: "Back"; icon: Icons.chevron-left; icon-size: 11px; icon-gap: 3px;
+                height: 26px; font-size: 12.5px; padding-x: 10px; fg: Theme.text-secondary; fill: #2A2A2C;
+                clicked => { S.back-from-settings(); }
+            }
+            Text { text: "Settings"; font-size: 17px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: items.preferred-height;
+            items := VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 2px;
+                alignment: start;
+                SidebarItem { section: 0; }
+                GroupLabel { text: Brand.name; }
+                SidebarItem { section: 1; }
+                SidebarItem { section: 2; }
+                SidebarItem { section: 3; }
+                SidebarItem { section: 4; }
+                SidebarItem { section: 5; }
+                GroupLabel { text: "Work"; }
+                SidebarItem { section: 6; }
+                SidebarItem { section: 7; }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 26px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            Text { text: Brand.name + " " + Brand.version; font-size: 10.5px; color: Theme.text-tertiary; }
+        }
+    }
+}
+
+// A row that behaves like a link (↗ on the right).
+component LinkRow inherits SettingsRow {
+    clickable: true;
+    LinkArrow { }
+}
+
+component Note {
+    in property <string> text;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Text { text: root.text; font-size: 11px; color: Theme.text-tertiary-13; wrap: word-wrap; }
+    }
+}
+
+component ToggleRow inherits SettingsRow {
+    in-out property <bool> on;
+    in property <string> key;
+    CandyToggle { on <=> root.on; toggled => { S.setting-changed(root.key); } }
+}
+
+// ── pages ─────────────────────────────────────────────────────────────────
+
+component IconLinkRow {
+    in property <string> title;
+    in property <Glyph> icon;
+    in property <color> color;
+    callback clicked();
+    height: 42px;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Icon { y: (parent.height - self.height) / 2; glyph: root.icon; size: 18px; color: root.color; }
+        Text { text: root.title; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        LinkArrow { y: (parent.height - self.height) / 2; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component GeneralPage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "General"; subtitle: "How " + Brand.name + " behaves on your PC."; }
+        SectionLabel { top: 8px; text: "Behavior"; }
+        SettingsGroup {
+            ToggleRow { title: "Show in taskbar"; subtitle: "Turn off to keep " + Brand.name + " up top only."; on <=> S.show-in-taskbar; key: "show-in-taskbar"; }
+            Divider { }
+            ToggleRow { title: "Show in screen recordings"; subtitle: "Let screen sharing and recording tools capture " + Brand.name + "."; on <=> S.show-in-recordings; key: "show-in-recordings"; }
+            Divider { }
+            ToggleRow {
+                title: "Quick peek on notch hover";
+                subtitle: "Hovering the notch shows your " + Brand.agents + " and their latest files. Turn off to open Home straight away.";
+                on <=> S.quick-peek; key: "quick-peek";
+            }
+        }
+        SectionLabel { top: 8px; text: "Updates"; }
+        SettingsGroup {
+            SettingsRow {
+                title: "App updates";
+                subtitle: S.update-state == 2 ? "You're up to date." : "You're on version " + Brand.version + ".";
+                WhitePill {
+                    text: S.update-state == 1 ? "Checking…" : "Check for updates";
+                    height: 28px; font-size: 13px; padding-x: 14px;
+                    enabled: S.update-state != 1;
+                    clicked => { S.check-updates(); }
+                }
+            }
+            Divider { }
+            LinkRow { title: "What's new"; subtitle: "The changelog of everything shipping in " + Brand.name + "."; clicked => { S.modal = Modal.whats-new; } }
+        }
+        SectionLabel { top: 8px; text: "Community"; }
+        SettingsGroup {
+            IconLinkRow { title: "WhatsApp community"; icon: Icons.message-fill; color: #25D366; clicked => { S.modal-arg = "WhatsApp community"; S.modal = Modal.coming-soon; } }
+            Divider { }
+            IconLinkRow { title: "Reddit"; icon: Icons.smile-fill; color: #FF4500; clicked => { S.modal-arg = "Reddit"; S.modal = Modal.coming-soon; } }
+        }
+        SectionLabel { top: 8px; text: "Welcome tour"; }
+        SettingsGroup {
+            SettingsRow {
+                title: "Replay the welcome tour";
+                subtitle: "Watch the intro video again, then redo the hands-on tour and the interview. " + Brand.name + " makes three new " + Brand.agents + " from your answers; the ones you have stay.";
+                clickable: true;
+                clicked => { S.replay-tour(); }
+                Icon { glyph: Icons.play-fill; size: 11px; color: Theme.text-tertiary; }
+            }
+        }
+        SectionLabel { top: 8px; text: "Support"; }
+        SettingsGroup {
+            LinkRow { title: "Request a feature"; clicked => { S.modal = Modal.feedback; } }
+            Divider { }
+            SettingsRow { title: "Report a bug"; subtitle: "Sends diagnostics along so we can actually fix it."; clickable: true; clicked => { S.modal = Modal.bug; } }
+        }
+        SettingsGroup {
+            SettingsRow { title: "Quit " + Brand.name; title-color: Theme.destructive; clickable: true; clicked => { S.quit(); } }
+        }
+    }
+}
+
+export global VoiceOptions {
+    out property <[{name: string, detail: string, icon: Glyph, color: color}]> all: [
+        { name: "Cedar", detail: "Warm default", icon: Icons.tree-fill, color: #6FCF7F },
+        { name: "Marin", detail: "Bright & natural", icon: Icons.waves, color: #6EA8FF },
+        { name: "Alloy", detail: "Balanced", icon: Icons.cross-dots-fill, color: #B9BCC6 },
+        { name: "Ash", detail: "Calm & even", icon: Icons.cloud-fill, color: #9EA3AE },
+        { name: "Ballad", detail: "Expressive", icon: Icons.music-note, color: #B57CF2 },
+        { name: "Coral", detail: "Friendly", icon: Icons.heart-fill, color: #F26B6B },
+        { name: "Echo", detail: "Crisp", icon: Icons.radio-waves, color: #6EA8FF },
+        { name: "Sage", detail: "Measured", icon: Icons.leaf-fill, color: #7ED38B },
+        { name: "Shimmer", detail: "Light & airy", icon: Icons.sparkle, color: #F2D16B },
+        { name: "Verse", detail: "Lively", icon: Icons.text-bubble-fill, color: #F5A04B },
+    ];
+}
+
+component VoicePage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Voice"; subtitle: "The voice " + Brand.name + " answers in, and how fast it talks."; }
+        SectionLabel { top: 8px; text: "Speech speed"; }
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 5 * 40px + 4 * 6px + 16px;
+                height: 24px + 16px;
+                GroupBackground { }
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    for label[i] in ["0.5x", "0.75x", "1x", "1.25x", "1.5x"]: Rectangle {
+                        width: 40px;
+                        height: 24px;
+                        if S.speed-index == i: CandyCapsule { outer-ring: false; }
+                        if S.speed-index != i: Rectangle { border-radius: 12px; background: #333335; }
+                        Text { text: label; font-size: 12.5px; font-weight: 600; color: S.speed-index == i ? black : Theme.text-secondary; }
+                        TouchArea { mouse-cursor: pointer; clicked => { S.speed-index = i; } }
+                    }
+                }
+            }
+        }
+        Note { text: "Takes effect on the next spoken reply."; }
+        SectionLabel { top: 8px; text: "Voice"; }
+        for row in 2: HorizontalLayout {
+            spacing: 10px;
+            for col in 5: tile := Rectangle {
+                property <int> idx: row * 5 + col;
+                property <bool> selected: S.voice-name == VoiceOptions.all[self.idx].name;
+                height: 112px;
+                horizontal-stretch: 1;
+                min-width: 0;  // equal columns, whatever the label length
+                preferred-width: 0;
+                SelectionTile { selected: tile.selected; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 5px;
+                    HorizontalLayout {
+                        alignment: center;
+                        height: 26px;
+                        Icon { glyph: VoiceOptions.all[tile.idx].icon; size: 24px; color: VoiceOptions.all[tile.idx].color; stroke-width: 2px; }
+                    }
+                    Text { text: VoiceOptions.all[tile.idx].name; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
+                    Text { text: VoiceOptions.all[tile.idx].detail; font-size: 11px; color: Theme.text-tertiary-13; horizontal-alignment: center; }
+                }
+                if tile.selected: CheckBadge { x: parent.width - 7px - 20px; y: 7px; size: 20px; }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { S.voice-name = VoiceOptions.all[tile.idx].name; S.preview-voice(VoiceOptions.all[tile.idx].name); }
+                }
+            }
+        }
+        Note { text: "Tap a voice to hear it. The pick applies to future spoken replies."; }
+    }
+}
+
+component MicrophonePage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Microphone"; subtitle: "Which microphone " + Brand.name + " listens through."; }
+        SectionLabel { top: 8px; text: "Input device"; }
+        SettingsGroup {
+            for device[i] in S.input-devices: VerticalLayout {
+                if i > 0: Divider { }
+                Rectangle {
+                    height: 41px;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 18px;
+                            Rectangle {
+                                height: 18px;
+                                border-radius: 9px;
+                                border-width: 1.5px;
+                                border-color: S.input-device == device ? transparent : #ffffff4d;
+                                background: S.input-device == device ? @linear-gradient(180deg, Theme.candy0 0%, Theme.candy2 100%) : transparent;
+                                if S.input-device == device: Icon { glyph: Icons.checkmark; size: 11px; color: Theme.candy-border; stroke-width: 2.6px; }
+                            }
+                        }
+                        Text { text: device; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { S.pick-input-device(device); } }
+                }
+            }
+        }
+        SectionLabel { top: 8px; text: "Test"; }
+        GroupBackground {
+            height: test.preferred-height;
+            test := VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    WhitePill {
+                        text: S.mic-test-active ? "Listening…" : "Test microphone";
+                        height: 30px; font-size: 13px; padding-x: 16px;
+                        enabled: !S.mic-test-active;
+                        clicked => { S.test-microphone(); }
+                    }
+                    MicMeter {
+                        y: (parent.height - self.height) / 2;
+                        level: S.mic-test-active ? S.mic-level : 0;
+                        bars: 16; bar-width: 4px; spacing: 3px; idle-height: 16px; peak: 16px;
+                    }
+                }
+                Text { text: "Tap to test selected input"; font-size: 11.5px; color: Theme.text-tertiary-13; }
+            }
+        }
+        Note { text: "Speak normally — the bars should move as " + Brand.name + " hears you."; }
+    }
+}
+
+component DictationPage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Dictation"; subtitle: "Languages and the words " + Brand.name + " should spell right."; }
+        SectionLabel { top: 8px; text: "Language"; }
+        GroupBackground {
+            height: lang.preferred-height;
+            lang := VerticalLayout {
+                ToggleRow {
+                    title: "Auto-detect language"; subtitle: Brand.name + " figures out the language as you speak.";
+                    on <=> S.auto-detect-language; key: "auto-detect";
+                }
+                Divider { }
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    SearchField { placeholder: "Search languages"; text <=> S.language-search; edited => { S.setting-changed("language-search"); } }
+                    VerticalLayout {
+                        spacing: 8px;
+                        opacity: S.auto-detect-language ? 0.38 : 1;
+                        for row in Math.ceil(S.languages.length / 4): HorizontalLayout {
+                            spacing: 8px;
+                            for col in 4: cell := Rectangle {
+                                property <int> idx: row * 4 + col;
+                                property <bool> exists: self.idx < S.languages.length;
+                                property <bool> selected: self.exists && S.language == S.languages[self.idx].name;
+                                height: 46px;
+                                horizontal-stretch: 1;
+                                preferred-width: 0;
+                                if cell.exists: SelectionTile { selected: cell.selected; radius: 9px; }
+                                if cell.exists: HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 1px;
+                                        horizontal-stretch: 1;
+                                        Text { text: S.languages[cell.idx].name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+                                        Text { text: S.languages[cell.idx].native; font-size: 11px; color: Theme.text-secondary; overflow: elide; }
+                                    }
+                                    if cell.selected: CheckBadge { y: (parent.height - self.height) / 2; size: 16px; }
+                                }
+                                if cell.exists: TouchArea {
+                                    enabled: !S.auto-detect-language;
+                                    mouse-cursor: S.auto-detect-language ? default : pointer;
+                                    clicked => { S.language = S.languages[cell.idx].name; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ShortcutRow inherits SettingsRow {
+    in property <int> id;
+    in property <[string]> keys;
+    HorizontalLayout {
+        spacing: 5px;
+        if S.recording-shortcut == root.id: Rectangle {
+            height: 22px;
+            width: press.preferred-width + 16px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: Theme.cursor-blue;
+            press := Text { text: "Press keys…"; font-size: 11.5px; font-weight: 500; color: Theme.cursor-blue; }
+        }
+        if S.recording-shortcut != root.id: HorizontalLayout {
+            spacing: 5px;
+            for k in root.keys: ShortcutKeyLabel { text: k; }
+        }
+        HorizontalLayout {
+            padding-left: 4px;
+            WhitePill {
+                text: S.recording-shortcut == root.id ? "Cancel" : "Change";
+                height: 26px; font-size: 12.5px; padding-x: 11px;
+                clicked => { S.record-shortcut(root.id); }
+            }
+        }
+    }
+}
+
+component ShortcutsPage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Shortcuts"; subtitle: "The keys that summon " + Brand.name + "."; }
+        SectionLabel { top: 8px; text: "Talk to " + Brand.name; }
+        SettingsGroup {
+            ShortcutRow { id: 0; keys: S.keys-talk; title: "Push to talk"; subtitle: "Hold to talk to " + Brand.name + ". Release to send."; }
+            Divider { }
+            ShortcutRow { id: 1; keys: S.keys-text; title: "Text mode"; subtitle: "Press to type to " + Brand.name + " instead of talking."; }
+        }
+        SectionLabel { top: 8px; text: "Dictation"; }
+        SettingsGroup {
+            ShortcutRow { id: 2; keys: S.keys-dictate; title: "Dictate"; subtitle: "Hold and speak. Release to insert what you said at your cursor."; }
+            Divider { }
+            ShortcutRow { id: 3; keys: S.keys-hands-free; title: "Hands-free dictation"; subtitle: "Dictate without holding a key down. Press to start, press again to stop."; }
+        }
+        Rectangle {
+            height: 42px + 8px;
+            Rectangle {
+                y: 8px;
+                height: 42px;
+                GroupBackground { }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    Text { text: "Reset to defaults"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { S.reset-shortcuts(); } }
+            }
+        }
+    }
+}
+
+component CursorPage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Cursor"; subtitle: "The " + Brand.name + " cursor that lives on your screen."; }
+        SectionLabel { top: 8px; text: "Color"; }
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            for c[i] in Palettes.cursor: Rectangle {
+                width: 120px;
+                height: 120px;
+                SelectionTile { selected: S.cursor-color == i; radius: 16px; }
+                PointerTriangle { tile: true; color: c; glow: 6px; }
+                if S.cursor-color == i: CheckBadge { x: parent.width - 8px - 20px; y: 8px; size: 20px; }
+                TouchArea { mouse-cursor: pointer; clicked => { S.cursor-color = i; } }
+            }
+        }
+        SectionLabel { top: 8px; text: "Visibility"; }
+        SettingsGroup {
+            ToggleRow { title: "Hide floating cursor"; subtitle: "Hides the cursor and stops it from following you."; on <=> S.hide-cursor; key: "hide-cursor"; }
+        }
+    }
+}
+
+component AgentsPage {
+    VerticalLayout {
+        spacing: 10px;
+        PageHeader { title: "Agents"; subtitle: "Where agents work and how much rope they get."; }
+        SectionLabel { top: 8px; text: "Workspace"; }
+        SettingsGroup {
+            SettingsRow {
+                title: "Agent folder"; subtitle: "Where agents spawn and put the things they make."; clickable: true;
+                clicked => { S.choose-folder(); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: S.agent-folder; font-size: 12.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; max-width: 180px; }
+                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.chevron-right; size: 11px; color: Theme.text-tertiary; stroke-width: 2.4px; }
+                }
+            }
+        }
+        SectionLabel { top: 8px; text: "Autonomy"; }
+        SettingsGroup {
+            ToggleRow { title: "Auto-approve extra usage"; subtitle: "Let long tasks keep running without asking each time."; on <=> S.auto-approve; }
+            Divider { }
+            ToggleRow { title: "Always allow computer use"; subtitle: "Let " + Brand.agents + " click and type on your PC without asking first. Off means each turn asks with an Allow card."; on <=> S.always-allow-computer-use; }
+            Divider { }
+            ToggleRow { title: "Suggest agent tasks"; subtitle: "Fresh task suggestions every 24 hours, announced through the morning notch."; on <=> S.suggest-tasks; }
+        }
+        SectionLabel { top: 8px; text: "Announcements"; }
+        SettingsGroup {
+            ToggleRow { title: "Speak when a " + Brand.agent + " starts or finishes"; subtitle: Brand.name + "'s voice tells you what a " + Brand.agent + " got done."; on <=> S.speak-on-start-finish; }
+            Divider { }
+            ToggleRow { title: "Show updates beside the cursor"; subtitle: "A " + Brand.agent + "'s reply streams in a bubble next to your cursor when it finishes."; on <=> S.show-updates-beside-cursor; }
+        }
+        Note {
+            text: Brand.name + " stays quiet while you're on a call or sharing your screen, and in Do Not Disturb your scheduled routines finish quietly. Finished work waits in the chat and the notch shows how many " + Brand.agents + " have something new.";
+        }
+        SectionLabel { top: 8px; text: "Legacy agents"; }
+        SettingsGroup {
+            ToggleRow {
+                title: "See legacy agents";
+                subtitle: "Show agents from older versions of " + Brand.name + " that were never part of a " + Brand.agent + " in your " + Brand.agents + " list, with their original title and history.";
+                on <=> S.see-legacy-agents;
+            }
+        }
+        Note { text: "No legacy agents on this PC. Everything already lives in a " + Brand.agent + "."; }
+        SectionLabel { top: 8px; text: "What agents can reach"; }
+        SettingsGroup {
+            HorizontalLayout {
+                padding-left: 14px;
+                Icon { y: (parent.height - self.height) / 2; glyph: Icons.folder; size: 16px; color: Theme.text-secondary; stroke-width: 1.6px; }
+                SettingsRow {
+                    horizontal-stretch: 1;
+                    title: "Files & Folders"; subtitle: "Manage Desktop, Documents, Downloads, and full-disk access"; clickable: true;
+                    clicked => { S.open-files-privacy(); }
+                    LinkArrow { }
+                }
+            }
+        }
+    }
+}
+
+component IntegrationsPage {
+    VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        PageHeader { title: "Integrations"; subtitle: "Apps your agents can reach into."; }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 10px;
+            SearchField {
+                height: 32px; horizontal-stretch: 1;
+                placeholder: "Search integrations"; text <=> S.integration-search;
+                edited => { S.setting-changed("integration-search"); }
+            }
+            WhitePill { text: "Add custom connector"; height: 32px; font-size: 13px; padding-x: 14px; clicked => { S.modal = Modal.custom-connector; } }
+        }
+        if S.custom-connectors.length > 0: SectionLabel { top: 8px; text: "Custom connectors"; }
+        if S.custom-connectors.length > 0: SettingsGroup {
+            for name[i] in S.custom-connectors: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    height: 52px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Rectangle { width: 26px; Icon { glyph: Icons.connector; size: 18px; color: Theme.cursor-blue; stroke-width: 1.6px; } }
+                    Text { text: name; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    WhitePill { y: (parent.height - self.height) / 2; text: "Remove"; height: 28px; font-size: 12.5px; clicked => { S.remove-connector(name); } }
+                }
+            }
+        }
+        SectionLabel { top: 8px; text: "Available integrations"; }
+        SettingsGroup {
+            for item[i] in S.integrations: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    spacing: 12px;
+                    IntegrationIcon { y: (parent.height - self.height) / 2; kind: item.kind; size: 26px; }
+                    VerticalLayout {
+                        spacing: 3px;
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Text { text: item.name; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                            if item.connected: Text { text: "Connected"; font-size: 10.5px; font-weight: 600; color: Theme.cursor-green; vertical-alignment: center; }
+                        }
+                        // a fixed two lines: Slint misjudges wrapped heights here, which let the rows
+                        // spill past the group and the scroll end before the last one
+                        Text { text: item.blurb; font-size: 11.5px; color: Theme.text-tertiary-13; wrap: word-wrap; overflow: elide; height: 31px; vertical-alignment: top; }
+                    }
+                    if item.connected: WhitePill {
+                        y: (parent.height - self.height) / 2;
+                        text: "Disconnect"; height: 28px; font-size: 12.5px;
+                        clicked => { S.set-connected(item.name, false); }
+                    }
+                    if !item.connected: CandyButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "Connect"; height: 28px; font-size: 13px; padding-x: 14px;
+                        clicked => { S.set-connected(item.name, true); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsContent {
+    width: 100%;
+    height: 100%;
+    private property <int> shown: S.section;
+    // pages cross-fade
+    private property <float> fade: 1;
+    changed shown => { self.fade = 0; fade-in.running = true; flick.content-y = 0; }
+    fade-in := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.fade = 1; } }
+    animate fade { duration: 200ms; easing: ease-in-out; }
+
+    flick := Flickable {
+        content-height: page.preferred-height;
+        changed content-height => { if self.content-y < self.height - self.content-height { self.content-y = Math.min(0px, self.height - self.content-height); } }
+        page := VerticalLayout {
+            width: flick.width;
+            padding-left: 28px;
+            padding-right: 30px;
+            padding-top: 76px;
+            padding-bottom: 30px;
+            alignment: start;
+            opacity: root.fade;
+            if S.section == 0: GeneralPage { }
+            if S.section == 1: VoicePage { }
+            if S.section == 2: MicrophonePage { }
+            if S.section == 3: DictationPage { }
+            if S.section == 4: ShortcutsPage { }
+            if S.section == 5: CursorPage { }
+            if S.section == 6: AgentsPage { }
+            if S.section == 7: IntegrationsPage { }
+        }
+    }
+}

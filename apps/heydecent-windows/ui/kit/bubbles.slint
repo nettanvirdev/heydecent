@@ -1,0 +1,153 @@
+// Peach chips and bubbles, and the cursor's blue speech bubble (03-components.md § Text containers).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+
+export component PeachFill {
+    width: 100%;
+    height: 100%;
+    in property <length> radius: 12px;
+    Rectangle {
+        border-radius: root.radius;
+        background: @linear-gradient(180deg, Theme.peach-top 0%, Theme.peach-bottom 100%);
+    }
+    // inner top gloss
+    Rectangle {
+        x: 8px; y: 2px;
+        width: Math.max(0px, parent.width - 16px);
+        height: Math.max(0px, parent.height / 2 - 2px);
+        border-radius: Math.min(root.radius, self.height / 2);
+        background: @linear-gradient(180deg, #ffffff6e 0%, #ffffff00 100%);
+    }
+    Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: Theme.peach-border.with-alpha(0.85);
+    }
+}
+
+// "Testing, testing, 1, 2, 3": a peach chip with a nub pointing up at the keys.
+export component SpeechChip {
+    in property <string> text;
+    in property <bool> active;
+    in property <length> limit: 9999px;
+    private property <float> t: root.active ? animation-tick() / 1s : 0;
+
+    PeachFill { radius: 17px; }
+    // the nub merges into the chip: filled, only its slanted edges stroked
+    Path {
+        x: (parent.width - 14px) / 2;
+        y: -6.5px;
+        width: 14px;
+        height: 7px;
+        viewbox-width: 14;
+        viewbox-height: 7;
+        commands: "M0 7.5 L7 0 L14 7.5 Z";
+        fill: Theme.peach-top;
+    }
+    Path {
+        x: (parent.width - 14px) / 2;
+        y: -6.5px;
+        width: 14px;
+        height: 7px;
+        viewbox-width: 14;
+        viewbox-height: 7;
+        commands: "M0 7 L7 0 L14 7";
+        fill: transparent;
+        stroke: Theme.peach-border;
+        stroke-width: 1px;
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 8px;
+        // waveform bars ripple while active (the SF Symbol's variable-colour effect)
+        Rectangle {
+            width: 15px;
+            for i in 6: Rectangle {
+                property <float> pulse: root.active ? (Math.sin((root.t * 9 - i * 0.8) * 1rad) + 1) / 2 : 1;
+                property <[float]> h: [3, 7, 12, 8, 11, 4];
+                x: i * 2.5px;
+                width: 1.6px;
+                height: self.h[i] * 1px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 0.8px;
+                background: Theme.peach-text.with-alpha(root.active ? 0.35 + 0.65 * self.pulse : 1);
+            }
+        }
+        label := Text {
+            text: "“" + root.text + "”";
+            color: Theme.peach-text;
+            font-size: 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            width: Math.min(self.preferred-width, root.limit - 18px * 2 - 8px - 15px);
+        }
+    }
+}
+
+// Interview bubble: peach, wraps, the newest one has a tail at the bottom left.
+export component PeachBubble {
+    in property <string> text;
+    in property <bool> tail;
+    in property <length> limit: 382px;
+    if root.tail: Path {
+        x: 8px;
+        y: parent.height - 3px;
+        width: 12px;
+        height: 10px;
+        viewbox-width: 12;
+        viewbox-height: 10;
+        commands: "M3.6 0 C3.2 4.67 2 8.67 0 10 C4.8 8.67 8.8 5.33 12 0 Z";
+        fill: Theme.peach-bottom;
+        stroke: Theme.peach-border.with-alpha(0.85);
+        stroke-width: 1px;
+    }
+    PeachFill { radius: 12px; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Text {
+            text: root.text;
+            color: Theme.peach-text;
+            font-size: 14px;
+            font-weight: 500;
+            wrap: word-wrap;
+            width: Math.min(self.preferred-width, root.limit - 24px);
+        }
+    }
+}
+
+// The companion cursor's speech bubble (also the annotation label's colour).
+export component CursorBubble {
+    in property <string> text;
+    in property <length> limit: 310px;
+    Rectangle {
+        border-radius: 6px;
+        background: Theme.bubble-blue;
+        border-width: 0.5px;
+        border-color: #ffffff2e;
+        drop-shadow-color: Theme.bubble-blue.with-alpha(0.55);
+        drop-shadow-blur: 9px;
+    }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Text {
+            text: root.text;
+            color: white;
+            font-size: 12.5px;
+            font-weight: 600;
+            wrap: word-wrap;
+            width: Math.min(self.preferred-width, root.limit - 18px);
+        }
+    }
+}

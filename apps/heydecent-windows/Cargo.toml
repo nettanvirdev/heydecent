@@ -1,0 +1,49 @@
+[package]
+name = "heydecent"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A tiny AI buddy that lives at the top of your screen (Windows)."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Skia, forced onto its CPU rasterizer in main.rs: no GPU driver in the process, the smallest memory of
+# every Slint renderer we measured (about 30 MB working set for a full-screen transparent window).
+slint = { version = "~1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }
+cpal = "0.18"           # microphone level (only while a meter or Listening is showing)
+tray-icon = "0.26"
+png = "0.18"            # the tray icon, decoded from assets/icon.png
+rfd = "0.17"            # native file / folder pickers
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "~1.18"
+winresource = "0.1.31"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

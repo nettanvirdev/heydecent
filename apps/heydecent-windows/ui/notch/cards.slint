@@ -1,0 +1,143 @@
+// Setup cards that hang from the notch (04-screens.md § B; macOS NotchRootView.NotchCardView).
+// Windows asks for Microphone, Screen, then Start with Windows (09-windows-port-guide.md § 7).
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton } from "../kit/buttons.slint";
+import { SegmentedProgress } from "../kit/controls.slint";
+import { S, NotchCard } from "../state.slint";
+
+component CardTexts {
+    in property <string> title;
+    in property <string> subtitle;
+    VerticalLayout {
+        padding-left: 30px;
+        padding-right: 30px;
+        spacing: 6px;
+        Text { text: root.title; font-size: 16px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+        Text { text: root.subtitle; font-size: 13px; color: Theme.text-secondary; horizontal-alignment: center; wrap: word-wrap; }
+    }
+}
+
+// "···" menu item
+component MenuItem {
+    in property <string> text;
+    callback clicked();
+    height: 26px;
+    Rectangle { border-radius: 5px; background: touch.has-hover ? #4F86F7 : transparent; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text { text: root.text; font-size: 13px; color: Theme.text-primary; vertical-alignment: center; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component NotchCards {
+    width: 100%;
+    height: 100%;
+    in property <NotchCard> card: S.notch-card;
+    private property <int> step: S.permission-step;
+    private property <bool> opened: S.permission-opened[self.step];
+    private property <bool> controls: root.card == NotchCard.permission || root.card == NotchCard.all-set;
+
+    VerticalLayout {
+        alignment: start;
+        if root.card == NotchCard.live: VerticalLayout {
+            padding-top: 58px;
+            spacing: 20px;
+            CardTexts { title: "I live up top now."; subtitle: "Need permissions to get started."; }
+            HorizontalLayout {
+                alignment: center;
+                CandyButton { text: "Let's start"; height: 38px; font-size: 15px; padding-x: 24px; clicked => { S.lets-start(); } }
+            }
+        }
+        if root.card == NotchCard.permission: VerticalLayout {
+            padding-top: S.hw-h + 16px;
+            HorizontalLayout {
+                alignment: center;
+                SegmentedProgress { count: 3; filled: root.step + 1; }
+            }
+            VerticalLayout {
+                padding-top: 14px;
+                spacing: 20px;
+                CardTexts {
+                    title: root.step == 0 ? "I need to hear you." : root.step == 1 ? "Let me see your screen." : "Want me around when you sign in?";
+                    subtitle: root.step == 0 ? "Allow microphone access so I can listen while you hold the keys."
+                        : root.step == 1 ? "So I can point at things and draw on it for you."
+                        : "I'll start quietly up top every time you log in.";
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    CandyButton {
+                        text: root.opened ? "Continue" : root.step == 2 ? "Turn on" : "Allow";
+                        height: 38px; font-size: 15px; padding-x: 26px;
+                        clicked => { S.permission-action(); }
+                    }
+                }
+            }
+        }
+        if root.card == NotchCard.all-set: VerticalLayout {
+            padding-top: 58px;
+            spacing: 20px;
+            CardTexts { title: "All set."; subtitle: "Turn your sound on and tap the button below."; }
+            HorizontalLayout {
+                alignment: center;
+                CandyButton { text: "Meet " + Brand.name; height: 38px; font-size: 15px; padding-x: 24px; clicked => { S.meet(); } }
+            }
+        }
+        if root.card == NotchCard.show-around: VerticalLayout {
+            padding-top: 42px;
+            spacing: 20px;
+            CardTexts { title: "Okay, let me show you around"; subtitle: "I'm sorry my CEO yaps so much."; }
+            HorizontalLayout {
+                alignment: center;
+                CandyButton {
+                    text: "Show me"; icon: Icons.play-fill; icon-size: 13px; icon-gap: 6px;
+                    height: 38px; font-size: 15px; padding-x: 24px;
+                    clicked => { S.show-me-around(); }
+                }
+            }
+        }
+    }
+
+    if root.controls: HorizontalLayout {
+        y: 8px;
+        x: parent.width - 22px - self.width;
+        height: 22px;
+        width: 22px * 2 + 12px;
+        spacing: 12px;
+        Rectangle {
+            width: 22px;
+            Icon { glyph: Icons.ellipsis; size: 17px; color: Theme.text-secondary; }
+            TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+        }
+        Rectangle {
+            width: 22px;
+            accessible-role: button;
+            accessible-label: "Skip this step";
+            Icon { glyph: Icons.xmark; size: 14px; color: Theme.text-secondary; stroke-width: 1.9px; }
+            TouchArea { mouse-cursor: pointer; clicked => { S.skip-step(); } }
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 22px - 56px;
+        y: 34px;
+        width: 160px;
+        height: 2 * 26px + 10px;
+        Rectangle {
+            border-radius: 8px;
+            background: #2B2B2Ef2;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 12px;
+        }
+        VerticalLayout {
+            padding: 5px;
+            MenuItem { text: "Skip this step"; clicked => { S.skip-step(); } }
+            MenuItem { text: "Start setup over"; clicked => { S.start-setup-over(); } }
+        }
+    }
+}

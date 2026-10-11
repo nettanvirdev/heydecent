@@ -1,0 +1,138 @@
+// Quick peek: hovering the notch lists every Buddy and its latest files (04-screens.md § E3).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton, DarkCapsule, IconButton } from "../kit/buttons.slint";
+import { AgentAvatar, BrandLogo } from "../kit/art.slint";
+import { ThumbnailStack } from "../kit/artifacts.slint";
+import { S, Agent, Modal } from "../state.slint";
+
+component PeekRow {
+    in property <Agent> agent;
+    in property <bool> divider;
+    height: 63px;
+    accessible-role: button;
+    accessible-label: root.agent.name;
+    accessible-action-default => { S.open-home(root.agent.id); }
+
+    Rectangle { background: touch.has-hover ? #ffffff0d : transparent; }
+    if root.agent.unread: Rectangle {
+        x: 10px;
+        width: 8px; height: 8px;
+        border-radius: 4px;
+        background: Theme.unread-dot;
+    }
+    HorizontalLayout {
+        padding-left: 26px;
+        padding-right: 22px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 14px;
+        AgentAvatar {
+            y: (parent.height - self.height) / 2;
+            size: 46px;
+            palette: root.agent.palette;
+            background: root.agent.background;
+            suggestions: root.agent.suggestions;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.agent.name; font-size: 15px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 0; }
+                if root.agent.badge > 0: Rectangle {
+                    width: badge.preferred-width + 14px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: #3A3A3C;
+                    badge := Text { text: root.agent.badge; font-size: 11px; font-weight: 700; color: Theme.text-primary; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.agent.time != "": Text { text: root.agent.time; font-size: 13px; color: Theme.text-secondary; vertical-alignment: center; }
+            }
+            Text { text: root.agent.summary; font-size: 13.5px; color: Theme.text-secondary; overflow: elide; }
+        }
+        if root.agent.artifacts.length > 0 && !root.agent.suggestions: ThumbnailStack {
+            y: (parent.height - self.height) / 2;
+            artifacts: root.agent.artifacts;
+        }
+    }
+    if root.divider: Rectangle {
+        x: 86px;
+        y: parent.height - 1px;
+        width: parent.width - 86px - 22px;
+        height: 1px;
+        background: #ffffff14;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.open-home(root.agent.id); } }
+}
+
+export component Peek {
+    width: 100%;
+    height: 100%;
+    VerticalLayout {
+        // header
+        HorizontalLayout {
+            height: 38px;
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 8px;
+            spacing: 10px;
+            BrandLogo { y: (parent.height - self.height) / 2; size: 16px; }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.info-circle; size: 15px; frame: 26px; color: Theme.text-primary; tooltip: "Shortcuts";
+                clicked => { S.open-home(S.selected-id); S.shortcuts-popover = true; }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.gear-fill; size: 15px; frame: 26px; color: Theme.text-primary; tooltip: "Settings";
+                clicked => { S.open-settings(0); }
+            }
+        }
+        // every Buddy
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                padding-top: 4px;
+                alignment: start;
+                for agent[i] in S.agents: PeekRow {
+                    agent: agent;
+                    divider: i < S.agents.length - 1;
+                }
+            }
+        }
+        // footer
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 8px;
+            padding-bottom: 14px;
+            spacing: 8px;
+            DarkCapsule {
+                text: "Apps"; icon: Icons.grid; icon-size: 13px; trailing-icon: Icons.plus;
+                height: 30px; font-size: 13px; padding-x: 12px; fg: Theme.text-secondary; fill: #2A2A2C;
+                clicked => { S.open-settings(7); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                accessible-role: button;
+                accessible-label: "Open Home";
+                Rectangle {
+                    border-radius: 16px;
+                    background: expand.has-hover ? #333335 : #2A2A2C;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+                }
+                Icon { glyph: Icons.expand; size: 15px; color: Theme.text-primary; stroke-width: 1.9px; }
+                expand := TouchArea { mouse-cursor: pointer; clicked => { S.notch-clicked(); } }
+            }
+        }
+    }
+}

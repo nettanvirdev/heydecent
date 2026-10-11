@@ -1,0 +1,243 @@
+// Phase A: the centered setup card before the app moves up top (04-screens.md § A;
+// macOS OnboardingRootView.swift).
+
+import { Theme, Brand, Motion } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton, TextLink } from "../kit/buttons.slint";
+import { SelectionTile, CheckBadge } from "../kit/controls.slint";
+import { HeroTriangle, CloudMascot, PuffPal } from "../kit/art.slint";
+import { SourceIcon } from "../kit/brands.slint";
+import { S } from "../state.slint";
+
+// A step that slides in from the right and out to the left (0.3 s in after 0.08, 0.18 s out).
+export component StepPane {
+    width: 100%;
+    height: 100%;
+    in property <bool> shown;
+    private property <bool> snap;
+    private property <length> shift: root.shown ? 0 : -18px;
+    changed shown => {
+        if self.shown {
+            self.snap = true;
+            self.shift = 18px;
+            kick.running = true;
+        } else {
+            self.shift = -18px;
+        }
+    }
+    kick := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.snap = false; root.shift = 0; } }
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: root.shown ? 300ms : 180ms; delay: root.shown ? 80ms : 0ms; easing: root.shown ? ease-out : ease-in; }
+    animate shift { duration: root.snap ? 0ms : root.shown ? 300ms : 180ms; delay: root.shown && !root.snap ? 80ms : 0ms; easing: root.shown ? ease-out : ease-in; }
+    inner := Rectangle {
+        x: root.shift;
+        width: root.width;
+        height: root.height;
+        @children
+    }
+}
+
+export component StepTitle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <length> title-size: 21px;
+    in property <length> max-text-width: 372px;
+    VerticalLayout {
+        spacing: 8px;
+        Text { text: root.title; font-size: root.title-size; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: root.subtitle;
+                font-size: 13.5px;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                width: Math.min(self.preferred-width, root.max-text-width);
+            }
+        }
+    }
+}
+
+export component WelcomeStep {
+    width: 100%;
+    height: 100%;
+    VerticalLayout {
+        padding-top: 70px;
+        padding-bottom: 44px;
+        StepTitle { title: "Welcome to " + Brand.name + "."; subtitle: "A tiny AI buddy that lives on your PC."; }
+        HorizontalLayout {
+            padding-top: 10px;
+            alignment: center;
+            Rectangle {
+                height: 90px;
+                width: 88px;
+                HeroTriangle { size: 34px; glow: 44px; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: center;
+            CandyButton {
+                glass: true;
+                text: "Get started";   // no accounts on Windows
+                height: 40px; font-size: 16.5px; padding-x: 24px;
+                clicked => { S.get-started(); }
+            }
+        }
+    }
+}
+
+component SourceChip {
+    in property <int> kind;
+    in property <string> label;
+    private property <bool> selected: S.selected-source == root.kind;
+    height: 35px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { S.pick-source(root.kind); }
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.selected ? #2E3550 : touch.has-hover ? #24252D : #1E1F26d9;
+        border-width: root.selected ? 1.5px : 1px;
+        border-color: root.selected ? #C4D6FB : #ffffff17;
+    }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        spacing: 8px;
+        SourceIcon { y: (parent.height - self.height) / 2; kind: root.kind; size: 18px; }
+        Text { text: root.label; font-size: 14.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.pick-source(root.kind); } }
+}
+
+export component SourceStep {
+    width: 100%;
+    height: 100%;
+    private property <[[{k: int, l: string}]]> rows: [
+        [{ k: 0, l: "Instagram Ad" }, { k: 1, l: "Instagram" }, { k: 2, l: "YouTube Ad" }],
+        [{ k: 3, l: "YouTube" }, { k: 4, l: "TikTok" }, { k: 5, l: "X/Twitter" }],
+        [{ k: 6, l: "LinkedIn" }, { k: 7, l: "Reddit" }, { k: 8, l: "ChatGPT" }],
+        [{ k: 9, l: "Claude" }, { k: 10, l: "Google" }, { k: 11, l: "A friend" }],
+        [{ k: 12, l: "Other" }],
+    ];
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            padding-left: 28px;
+            padding-top: 34px;
+            alignment: start;
+            TextLink { text: "Back"; chevron: true; font-size: 13.5px; clicked => { S.onboarding-back(); } }
+        }
+        VerticalLayout {
+            padding-top: 18px;
+            padding-left: 36px;
+            padding-right: 36px;
+            StepTitle { title: "How'd you find this?"; subtitle: "We're a tiny team, and knowing where you heard about us helps a ton."; }
+        }
+        VerticalLayout {
+            padding-top: 22px;
+            spacing: 9px;
+            for row in root.rows: HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                for chip in row: SourceChip { kind: chip.k; label: chip.l; }
+            }
+        }
+    }
+}
+
+component StyleCard {
+    in property <int> style;
+    in property <string> title;
+    private property <bool> selected: S.character-style == root.style;
+    height: 208px;
+    horizontal-stretch: 1;
+    accessible-role: radio-button;
+    accessible-label: root.title;
+    accessible-checked: root.selected;
+    SelectionTile { selected: root.selected; radius: 16px; }
+    // the art centres itself on the card (`parent` at the use site is the card), then shifts up
+    Rectangle {
+        y: -16px;
+        @children
+    }
+    Text {
+        y: parent.height - 26px - self.height;
+        text: root.title;
+        font-size: 15px;
+        font-weight: 700;
+        color: Theme.text-primary;
+    }
+    if root.selected: CheckBadge { x: parent.width - 9px - 22px; y: 9px; size: 22px; }
+    TouchArea { mouse-cursor: pointer; clicked => { S.character-style = root.style; } }
+}
+
+export component StyleStep {
+    width: 100%;
+    height: 100%;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 28px;
+            padding-top: 34px;
+            alignment: start;
+            TextLink { text: "Back"; chevron: true; font-size: 13.5px; clicked => { S.onboarding-back(); } }
+        }
+        VerticalLayout {
+            padding-top: 18px;
+            StepTitle { title: "Pick the style you like"; subtitle: "Choose a look."; }
+        }
+        HorizontalLayout {
+            padding-top: 26px;
+            padding-left: 26px;
+            padding-right: 26px;
+            spacing: 14px;
+            StyleCard {
+                style: 0;
+                title: "Dreamy Cloud";
+                CloudMascot { x: (parent.width - self.width) / 2 - 46px; y: (parent.height - self.height) / 2 + 6px; palette: 0; size: 70px; glow: false; }
+                CloudMascot { x: (parent.width - self.width) / 2 + 46px; y: (parent.height - self.height) / 2 + 6px; palette: 3; size: 70px; glow: false; }
+                CloudMascot { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 - 4px; palette: 4; size: 82px; glow: false; }
+            }
+            StyleCard {
+                style: 1;
+                title: "Puff Pals";
+                PuffPal { x: (parent.width - self.width) / 2 - 46px; y: (parent.height - self.height) / 2 + 6px; face: #F6D9C6; tuft: #4FA3D9; size: 54px; }
+                PuffPal { x: (parent.width - self.width) / 2 + 46px; y: (parent.height - self.height) / 2 + 6px; face: #F6D9C6; tuft: #3BBF8A; size: 54px; }
+                PuffPal { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 - 2px; face: #F8DCC8; tuft: #F2B940; size: 64px; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            padding-bottom: 40px;
+            alignment: center;
+            CandyButton { glass: true; text: "Continue"; height: 40px; font-size: 16px; padding-x: 24px; clicked => { S.style-continue(); } }
+        }
+    }
+}
+
+export component HelloStep {
+    width: 100%;
+    height: 100%;
+    VerticalLayout {
+        padding-top: 70px;
+        padding-bottom: 42px;
+        StepTitle { title: "Hi there."; subtitle: "I'm " + Brand.name + "."; }
+        HorizontalLayout {
+            padding-top: 42px;
+            alignment: center;
+            Rectangle {
+                height: 160px;
+                width: 140px;
+                HeroTriangle { size: 40px; glow: 70px; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: center;
+            CandyButton { glass: true; text: "Give me a home"; height: 40px; font-size: 16px; padding-x: 24px; clicked => { S.give-me-a-home(); } }
+        }
+    }
+}

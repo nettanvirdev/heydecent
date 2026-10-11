@@ -57,6 +57,7 @@ enum DemoScenes {
                 let app = AppState.shared
                 app.heldControl = true
                 app.heldOption = true
+                Brain.shared.qaFeedingFile = true
                 app.pushToTalkBegan()
                 Task {
                     await Brain.shared.feedTestAudio(url)

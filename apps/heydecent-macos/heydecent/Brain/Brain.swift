@@ -102,8 +102,12 @@ final class Brain {
         startMic()
     }
 
+    /// QA (`-pttFile`): audio comes from a file, so keep the real mic out of it.
+    @ObservationIgnored var qaFeedingFile = false
+
     /// Starts the mic, asking for permission the first time it's needed.
     private func startMic() {
+        guard !qaFeedingFile else { return }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { granted in

@@ -39,6 +39,15 @@ final class MicMonitor {
             if wantsRunning { restart() }
         }
     }
+    /// With Bluetooth headphones as the default mic, listen through the Mac's built-in mic instead.
+    /// Opening a headset's mic switches it to low-quality "headset" mode, and switching back after the
+    /// mic closes makes the first second of the spoken reply quiet. Persisted, on by default.
+    var preferBuiltInWithBluetooth: Bool = UserDefaults.standard.object(forKey: "audio.preferBuiltIn") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(preferBuiltInWithBluetooth, forKey: "audio.preferBuiltIn")
+            if wantsRunning { restart() }
+        }
+    }
     /// Receives every captured buffer on the capture queue while running (speech recognition hooks in here).
     /// Thread-safe: may be set from any thread.
     nonisolated var bufferConsumer: (@Sendable (AVAudioPCMBuffer) -> Void)? {
@@ -115,7 +124,7 @@ final class MicMonitor {
     private func launch() {
         request += 1
         let id = request
-        let preferred = selectedDeviceUID
+        let preferred = selectedDeviceUID ?? (preferBuiltInWithBluetooth ? MicCapture.builtInInsteadOfBluetooth() : nil)
         let capture = self.capture
         capture.queue.async {
             let ok = capture.start(preferredUID: preferred)
@@ -161,7 +170,9 @@ final class MicMonitor {
         guard wantsRunning else { return }
         // Follow the default when no device is pinned; fall back when the pinned one vanished.
         // Only switch when the device we should use actually differs from the one in use.
-        let desired = (selectedDeviceUID.flatMap { uid in devices.first { $0.id == uid } } ?? devices.first(where: \.isDefault))?.id
+        let desired = (selectedDeviceUID.flatMap { uid in devices.first { $0.id == uid } }?.id)
+            ?? (preferBuiltInWithBluetooth ? MicCapture.builtInInsteadOfBluetooth() : nil)
+            ?? devices.first(where: \.isDefault)?.id
         if let desired, desired != capture.activeUID.withLock({ $0 }) {
             recoverSoon()
         }
@@ -209,6 +220,17 @@ nonisolated final class MicCapture: NSObject, AVCaptureAudioDataOutputSampleBuff
 
     var onFirstAudio: (@Sendable () -> Void)?
     var onLevel: (@Sendable (CGFloat, Int) -> Void)?
+
+    /// The built-in mic's UID when the default input is a Bluetooth device, else nil.
+    static func builtInInsteadOfBluetooth() -> String? {
+        let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+        guard let def = AVCaptureDevice.default(for: .audio),
+              def.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBluetooth)
+                || def.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBluetoothLE),
+              let builtIn = devices.first(where: { $0.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBuiltIn) })
+        else { return nil }
+        return builtIn.uniqueID
+    }
 
     /// Starts capture through the preferred device (nil = system default), falling back to the default.
     func start(preferredUID: String?) -> Bool {

@@ -502,6 +502,15 @@ struct MicrophonePage: View {
             }
         }
         .onAppear { selectedUID = MicMonitor.shared.selectedDeviceUID }
+        SettingsGroup {
+            SettingsRow(title: "Use the Mac's mic with Bluetooth headphones",
+                        subtitle: "Keeps AirPods and other headsets in full-quality mode, so replies play at full volume right away. Their own mic switches them into a quieter, low-quality headset mode.") {
+                Toggle("", isOn: Binding(get: { MicMonitor.shared.preferBuiltInWithBluetooth },
+                                         set: { MicMonitor.shared.preferBuiltInWithBluetooth = $0 }))
+                    .toggleStyle(CandyToggleStyle())
+            }
+        }
+        .padding(.top, 4)
         Footnote(text: "Built-in and wired mics work best. Bluetooth headsets can sound muffled while they listen.")
 
         SectionLabel(text: "Test").padding(.top, 8)

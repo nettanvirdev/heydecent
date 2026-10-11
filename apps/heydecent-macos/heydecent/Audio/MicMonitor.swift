@@ -3,8 +3,22 @@ import AppKit
 
 /// Reads the real microphone level when permission exists; otherwise AppState
 /// simulates a level so the meters still animate.
+nonisolated struct AudioInputDevice: Identifiable, Hashable, Sendable {
+    /// CoreAudio device UID (stable across launches).
+    var id: String
+    var name: String
+    var isDefault: Bool
+}
+
 final class MicMonitor {
     static let shared = MicMonitor()
+
+    /// Input devices currently connected (kept up to date as devices come and go).
+    private(set) var devices: [AudioInputDevice] = []
+    /// The device to listen through; nil means the system default. Persisted.
+    var selectedDeviceUID: String?
+    /// Receives every captured buffer on the audio thread while running (speech recognition hooks in here).
+    var bufferConsumer: (@Sendable (AVAudioPCMBuffer) -> Void)?
 
     private let engine = AVAudioEngine()
     private(set) var isRunningReal = false

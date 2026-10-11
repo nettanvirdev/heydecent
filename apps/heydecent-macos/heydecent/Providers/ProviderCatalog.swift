@@ -30,6 +30,8 @@ final class ProviderSettings {
     var voiceID: ProviderID { didSet { save() } }
     /// Voice per voice provider.
     var voiceChoices: [ProviderID: String] { didSet { save() } }
+    /// Speech model per voice provider.
+    var voiceModels: [ProviderID: String] { didSet { save() } }
     var speechSpeed: Double { didSet { save() } }
     var earsID: ProviderID { didSet { save() } }
     /// Words to spell right (names, jargon); biases speech recognition and the brain.
@@ -47,6 +49,7 @@ final class ProviderSettings {
         brainModels = Self.decodeMap(d.dictionary(forKey: p + "brainModels"))
         voiceID = ProviderID(rawValue: d.string(forKey: p + "voice") ?? ProviderID.elevenLabs.rawValue)
         voiceChoices = Self.decodeMap(d.dictionary(forKey: p + "voiceChoices"))
+        voiceModels = Self.decodeMap(d.dictionary(forKey: p + "voiceModels"))
         speechSpeed = d.object(forKey: p + "speed") as? Double ?? 1.0
         earsID = ProviderID(rawValue: d.string(forKey: p + "ears") ?? ProviderID.appleSpeech.rawValue)
         vocabulary = d.stringArray(forKey: p + "vocabulary") ?? []
@@ -59,6 +62,7 @@ final class ProviderSettings {
         defaults.set(Dictionary(uniqueKeysWithValues: brainModels.map { ($0.key.rawValue, $0.value) }), forKey: p + "brainModels")
         defaults.set(voiceID.rawValue, forKey: p + "voice")
         defaults.set(Dictionary(uniqueKeysWithValues: voiceChoices.map { ($0.key.rawValue, $0.value) }), forKey: p + "voiceChoices")
+        defaults.set(Dictionary(uniqueKeysWithValues: voiceModels.map { ($0.key.rawValue, $0.value) }), forKey: p + "voiceModels")
         defaults.set(speechSpeed, forKey: p + "speed")
         defaults.set(earsID.rawValue, forKey: p + "ears")
         defaults.set(vocabulary, forKey: p + "vocabulary")
@@ -94,6 +98,11 @@ final class ProviderSettings {
 
     func voiceChoice(for provider: any TTSProvider) -> String {
         voiceChoices[provider.info.id] ?? provider.defaultVoiceID
+    }
+
+    func voiceModel(for provider: any TTSProvider) -> TTSModel {
+        let id = voiceModels[provider.info.id] ?? provider.defaultModelID
+        return provider.models.first { $0.id == id } ?? provider.models[0]
     }
 
     var ears: any STTProvider { ProviderCatalog.ears(earsID) ?? ProviderCatalog.ears[0] }

@@ -103,6 +103,13 @@ nonisolated protocol LLMProvider: Sendable {
 
 // MARK: - Voice (TTS)
 
+nonisolated struct TTSModel: Identifiable, Hashable, Sendable {
+    /// The provider's model ID, sent on the wire.
+    var id: String
+    var name: String
+    var detail: String
+}
+
 nonisolated struct TTSVoice: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
@@ -127,6 +134,8 @@ nonisolated struct TTSChunk: Sendable {
 
 nonisolated protocol TTSProvider: Sendable {
     var info: ProviderInfo { get }
+    var models: [TTSModel] { get }
+    var defaultModelID: String { get }
     /// Voices offered before (or without) asking the service.
     var builtInVoices: [TTSVoice] { get }
     var defaultVoiceID: String { get }
@@ -134,7 +143,7 @@ nonisolated protocol TTSProvider: Sendable {
     func voices(key: String?) async -> [TTSVoice]
     /// Synthesizes one sentence or phrase. `speed` is 0.5…1.5 (1 = normal).
     /// For keyed providers, `key == nil` means "use the in-process mock API".
-    func synthesize(_ text: String, voiceID: String, speed: Double, key: String?) -> AsyncThrowingStream<TTSChunk, Error>
+    func synthesize(_ text: String, voiceID: String, modelID: String, speed: Double, key: String?) -> AsyncThrowingStream<TTSChunk, Error>
     func validate(key: String) async -> KeyCheck
 }
 

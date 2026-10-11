@@ -14,6 +14,30 @@ enum DemoScenes {
 
     static func applyLaunchArguments() {
         let args = ProcessInfo.processInfo.arguments
+        // QA: type a question as if in text mode (spoken aloud): `-ask "where is the apple menu"`.
+        if let i = args.firstIndex(of: "-ask"), i + 1 < args.count {
+            let text = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                Brain.shared.ask(text, speakAloud: true)
+            }
+        }
+        // QA: hold the talk keys while an audio file plays into the recognizer: `-pttFile /tmp/q.aiff`.
+        if let i = args.firstIndex(of: "-pttFile"), i + 1 < args.count {
+            let url = URL(fileURLWithPath: args[i + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                let app = AppState.shared
+                app.heldControl = true
+                app.heldOption = true
+                app.pushToTalkBegan()
+                Task {
+                    await Brain.shared.feedTestAudio(url)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    app.heldControl = false
+                    app.heldOption = false
+                    app.pushToTalkEnded()
+                }
+            }
+        }
         guard let i = args.firstIndex(of: "-scene"), i + 1 < args.count else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { apply(args[i + 1]) }
         // QA hooks: simulate holding ⌃⌥ for 1.5 s, or a ⌃ double-tap, without real key events.

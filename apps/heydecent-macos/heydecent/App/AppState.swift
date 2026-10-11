@@ -43,7 +43,7 @@ enum VoiceState: Equatable {
     var title: String {
         switch self {
         case .idle: ""
-        case .listening: "Listening"
+        case .listening: AppState.shared.dictationActive ? "Dictating" : "Listening"
         case .thinking: "Thinking"
         case .speaking: "Speaking"
         }
@@ -99,13 +99,21 @@ final class AppState {
 
     // MARK: Notch
     var notchMode: NotchMode = .idle
-    var voice: VoiceState = .idle
+    var voice: VoiceState = .idle {
+        didSet {
+            if phase == .tour, voice == .speaking, oldValue != .speaking, tourStep != .curious { tourStatus = "speaking..." }
+        }
+    }
     var voiceLevels: [CGFloat] = [0.35, 0.6, 0.9, 0.6, 0.35]
     var permissionGranted: Set<PermissionStep> = []
     var permissionOpened: Set<PermissionStep> = []
     var showAccessibilityHelper = false
     var textInput = ""
-    var voiceReplies = false
+    /// Speak text-mode replies out loud (the speaker toggle in the text box).
+    var voiceReplies = false { didSet { UserDefaults.standard.set(voiceReplies, forKey: "settings.voiceReplies") } }
+    /// Hold-to-dictate (or hands-free dictation) is running.
+    var dictationActive = false
+    var handsFreeDictation = false
 
     // MARK: Intro video
     var introVisible = false
@@ -147,8 +155,18 @@ final class AppState {
     var toastHistoryOpen = false
 
     // MARK: Settings
-    var showInDock = true { didSet { NSApp.setActivationPolicy(showInDock ? .regular : .accessory) } }
-    var showInRecordings = true { didSet { WindowRegistry.shared.applySharing(showInRecordings) } }
+    var showInDock = true {
+        didSet {
+            NSApp.setActivationPolicy(showInDock ? .regular : .accessory)
+            UserDefaults.standard.set(showInDock, forKey: "settings.showInDock")
+        }
+    }
+    var showInRecordings = true {
+        didSet {
+            WindowRegistry.shared.applySharing(showInRecordings)
+            UserDefaults.standard.set(showInRecordings, forKey: "settings.showInRecordings")
+        }
+    }
     var quickPeek = true
     var speechSpeed: Double = 1.0
     var voiceName = "Cedar"
@@ -156,8 +174,8 @@ final class AppState {
     var autoDetectLanguage = true
     var language = "English"
     var languageSearch = ""
-    var cursorColor: CursorColor = .blue
-    var hideCursor = false
+    var cursorColor: CursorColor = .blue { didSet { UserDefaults.standard.set(cursorColor.rawValue, forKey: "settings.cursorColor") } }
+    var hideCursor = false { didSet { UserDefaults.standard.set(hideCursor, forKey: "settings.hideCursor") } }
     var agentFolder = "\(Brand.name) default"
     var autoApproveUsage = false
     var alwaysAllowComputerUse = false
@@ -170,12 +188,32 @@ final class AppState {
     var integrationSearch = ""
     var updateCheckState = 0 // 0 idle, 1 checking, 2 up to date
     var micTestActive = false
-    var shortcutLabels: [ShortcutID: [String]] = [
+    static let defaultShortcutLabels: [ShortcutID: [String]] = [
         .pushToTalk: ["⌃ control", "⌥ option"],
         .textMode: ["⌃ control", "⌃ control"],
         .dictate: ["⌃ control", "fn"],
         .handsFree: ["⌃ control", "fn", "⌃ control", "fn"],
     ]
+    /// Key labels per shortcut. The keys `InputMonitor` listens for are derived from these.
+    var shortcutLabels: [ShortcutID: [String]] = AppState.defaultShortcutLabels {
+        didSet {
+            let raw = Dictionary(uniqueKeysWithValues: shortcutLabels.map { ($0.key.rawValue, $0.value) })
+            UserDefaults.standard.set(raw, forKey: "settings.shortcuts")
+        }
+    }
+
+    /// The modifier set a shortcut uses (text mode / hands-free repeat it).
+    func shortcutFlags(_ id: ShortcutID) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        for label in shortcutLabels[id] ?? [] {
+            if label.contains("control") { flags.insert(.control) }
+            if label.contains("option") { flags.insert(.option) }
+            if label.contains("shift") { flags.insert(.shift) }
+            if label.contains("command") { flags.insert(.command) }
+            if label == "fn" { flags.insert(.function) }
+        }
+        return flags
+    }
     var recordingShortcut: ShortcutID?
     var talksUsed = 0
     var agentMessagesUsed = 0
@@ -220,7 +258,23 @@ final class AppState {
 
     private static let completedKey = "onboardingCompleted"
 
+    private func loadSettings() {
+        let d = UserDefaults.standard
+        if d.object(forKey: "settings.showInDock") != nil { showInDock = d.bool(forKey: "settings.showInDock") }
+        if d.object(forKey: "settings.showInRecordings") != nil { showInRecordings = d.bool(forKey: "settings.showInRecordings") }
+        voiceReplies = d.bool(forKey: "settings.voiceReplies")
+        hideCursor = d.bool(forKey: "settings.hideCursor")
+        if let c = d.string(forKey: "settings.cursorColor").flatMap(CursorColor.init(rawValue:)) { cursorColor = c }
+        if let raw = d.dictionary(forKey: "settings.shortcuts") as? [String: [String]] {
+            var labels = AppState.defaultShortcutLabels
+            for (k, v) in raw { if let id = ShortcutID(rawValue: k), !v.isEmpty { labels[id] = v } }
+            shortcutLabels = labels
+        }
+    }
+
     func start() {
+        loadSettings()
+        Brain.shared.start()
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-resetOnboarding") {
             UserDefaults.standard.removeObject(forKey: Self.completedKey)
@@ -387,13 +441,15 @@ final class AppState {
                 if i == steps { finishIntro() }
             }
         }
-        after(6) { [self] in
-            guard gen == generation else { return }
-            spawnAgent("shippy")
-        }
-        after(9) { [self] in
-            guard gen == generation else { return }
-            spawnAgent("research-buddy")
+        if Features.buddies {
+            after(6) { [self] in
+                guard gen == generation else { return }
+                spawnAgent("shippy")
+            }
+            after(9) { [self] in
+                guard gen == generation else { return }
+                spawnAgent("research-buddy")
+            }
         }
     }
 
@@ -406,12 +462,14 @@ final class AppState {
         generation += 1
         withAnimation(.easeIn(duration: 0.25)) { introVisible = false }
         after(0.3) { WindowRegistry.shared.hideIntro() }
-        spawnAgent("shippy")
-        spawnAgent("research-buddy")
+        if Features.buddies {
+            spawnAgent("shippy")
+            spawnAgent("research-buddy")
+        }
         withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
             notchMode = .card(.showAround)
         }
-        after(0.6) { [self] in showToast("shippy") }
+        if Features.buddies { after(0.6) { [self] in showToast("shippy") } }
     }
 
     private func spawnAgent(_ id: String) {
@@ -484,14 +542,20 @@ final class AppState {
         WindowRegistry.shared.hideOnboarding()
         CursorModel.shared.clearAnnotation()
         UserDefaults.standard.set(true, forKey: Self.completedKey)
-        enterMain(openHome: true)
-        after(0.8) {
-            CursorModel.shared.say("(^_^)v hold control + option and i'll help you with anything", hold: 5)
+        enterMain(openHome: Features.buddies)
+        after(0.8) { [self] in
+            speak("(^_^)v hold control + option and i'll help you with anything")
         }
     }
 
     func enterMain(openHome: Bool) {
         phase = .main
+        guard Features.buddies else {
+            agents = []
+            stackIDs = []
+            MicMonitor.shared.stop()
+            return
+        }
         let all = DemoData.agents()
         // Keep anything created during onboarding, add the rest.
         for a in all where !agents.contains(where: { $0.id == a.id }) {
@@ -578,7 +642,7 @@ final class AppState {
         agents.append(a)
     }
 
-    // MARK: - Voice (push to talk, simulated)
+    // MARK: - Voice (push to talk)
 
     var pushToTalkAllowed: Bool {
         switch phase {
@@ -588,61 +652,90 @@ final class AppState {
     }
 
     func pushToTalkBegan() {
-        guard pushToTalkAllowed else { return }
+        guard pushToTalkAllowed, !dictationActive else { return }
         if phase == .tour, tourStep == .curious, interviewSpeaking || interviewFinished { return }
         if phase == .tour, tourStep == .oneMore { return }
         generation += 1
         CursorModel.shared.clearAnnotation()
+        CursorModel.shared.hideBubble()
         CursorModel.shared.beginStroke()
         CursorModel.shared.mode = .listening
         voice = .listening
         tourStatus = "listening..."
-        MicMonitor.shared.start()
+        if phase == .tour, tourStep == .curious {
+            // The interview stays scripted (it creates Buddies).
+            MicMonitor.shared.start()
+            return
+        }
+        Brain.shared.beginListening()
     }
 
     func pushToTalkEnded() {
-        guard voice == .listening else { return }
-        let stroke = CursorModel.shared.endStroke()
-        let drewCircle = stroke > 140
-        if phase == .main { talksUsed = min(25, talksUsed + 1) }
+        guard voice == .listening, !dictationActive else { return }
+        let length = CursorModel.shared.endStroke()
+        let loop = length > 140 ? CursorModel.shared.lastDrawnPath : []
         if phase == .main, !micTestActive { MicMonitor.shared.stop() }
-        think { [self] in
-            switch (phase, tourStep) {
-            case (.tour, .talk):
-                tourStatus = "speaking..."
-                speak("nice to meet you, \(DemoData.firstName.lowercased()) (^‿^)") { [self] in
-                    tourCompleted.insert(.talk)
-                    tourStatus = "nice! hit continue"
-                }
-            case (.tour, .curious):
+
+        if phase == .tour, tourStep == .curious {
+            think { [self] in
                 answerInterview(DemoData.interviewDemoAnswers[min(interviewIndex, DemoData.interviewDemoAnswers.count - 1)])
-            case (.tour, .draw):
-                tourStatus = "speaking..."
-                speak("found something. watch this (ˆ▽ˆ)") { [self] in
-                    WindowRegistry.shared.drawTourAnnotation()
-                    tourCompleted.insert(.draw)
-                    tourStatus = "nice! hit continue"
-                }
-            case (.tour, .circle):
-                if drewCircle {
-                    speak("nice circle! that's how you point at anything and ask about it.") { [self] in
-                        tourCompleted.insert(.circle)
-                    }
-                } else {
-                    speak("try drawing a little loop with the mouse while you hold the keys")
-                }
-            case (.tour, _):
-                speak("i heard you! hit continue when you're ready (^_^)")
-            default:
-                if drewCircle {
-                    speak("got it. that circled bit looks like a good place to start (ˆ▽ˆ)")
-                } else {
-                    speak(DemoData.mainReplies[talksUsed % DemoData.mainReplies.count])
-                }
             }
+            return
+        }
+        if phase == .tour, tourStep == .circle, loop.isEmpty {
+            Brain.shared.cancelListening()
+            voice = .idle
+            CursorModel.shared.mode = .pointer
+            tourStatus = "waiting for you..."
+            speak("try drawing a little loop with the mouse while you hold the keys")
+            return
+        }
+        voice = .thinking
+        CursorModel.shared.mode = .thinking
+        if phase == .tour { tourStatus = "thinking..." }
+        let step: TourStep? = phase == .tour ? tourStep : nil
+        Brain.shared.endListening(loop: loop, tourHint: tourHint(step), observer: turnObserver(step))
+    }
+
+    /// Extra instructions for the brain during the hands-on tour.
+    private func tourHint(_ step: TourStep?) -> String? {
+        guard let step else { return nil }
+        switch step {
+        case .talk:
+            return "Onboarding tour: they were asked to say hi or tell you their name. Greet them back warmly in one short sentence, using their name if they said it."
+        case .draw:
+            return "Onboarding tour: they asked you to find and draw something interesting on their screen. Pick one genuinely interesting or useful thing you can see, point at it with a tag, and say one short sentence about it."
+        case .circle:
+            return "Onboarding tour: they're trying circle-to-ask. Answer about what's inside the blue loop in one or two short sentences."
+        default:
+            return "Onboarding tour in progress. Keep it to one short sentence."
         }
     }
 
+    private func turnObserver(_ step: TourStep?) -> TurnObserver {
+        var observer = TurnObserver()
+        observer.onPointed = { [self] in
+            if phase == .tour, step == .draw { tourCompleted.insert(.draw) }
+        }
+        observer.onFinished = { [self] ok, pointed in
+            guard phase == .tour, let step, tourStep == step else { return }
+            switch step {
+            case .talk:
+                if ok { tourCompleted.insert(.talk) }
+                tourStatus = ok ? "nice! hit continue" : "waiting for you..."
+            case .draw:
+                if pointed { tourStatus = "nice! hit continue" } else { tourStatus = ok ? "ask me to draw something on your screen" : "waiting for you..." }
+            case .circle:
+                if ok { tourCompleted.insert(.circle) }
+                tourStatus = ok ? "nice! hit continue" : "waiting for you..."
+            default:
+                tourStatus = "waiting for you..."
+            }
+        }
+        return observer
+    }
+
+    /// Scripted beat used by the interview (which stays on demo data with Buddies).
     private func think(_ then: @escaping () -> Void) {
         let gen = generation
         voice = .thinking
@@ -654,16 +747,40 @@ final class AppState {
         }
     }
 
-    /// Streams `text` into the cursor bubble while the notch shows Speaking.
+    /// Says a fixed line out loud with the current voice, synced to the cursor bubble.
     func speak(_ text: String, then: (() -> Void)? = nil) {
-        let gen = generation
-        voice = .speaking
         CursorModel.shared.mode = .pointer
-        let duration = CursorModel.shared.say(text, hold: 3.5)
-        after(duration + 0.4) { [self] in
-            guard gen == generation else { return }
+        Brain.shared.say(text, then: then)
+    }
+
+    // MARK: - Dictation (hold ⌃ fn, or tap it twice for hands-free)
+
+    func dictationBegan(handsFree: Bool = false) {
+        guard phase == .main, !dictationActive, voice == .idle || voice == .speaking else { return }
+        dictationActive = true
+        handsFreeDictation = handsFree
+        CursorModel.shared.clearAnnotation()
+        CursorModel.shared.mode = .listening
+        voice = .listening
+        Brain.shared.beginDictation()
+    }
+
+    /// `insert` false throws the dictation away (a quick tap, not a hold).
+    func dictationEnded(insert: Bool) {
+        guard dictationActive else { return }
+        dictationActive = false
+        handsFreeDictation = false
+        if !micTestActive { MicMonitor.shared.stop() }
+        guard insert else {
+            Brain.shared.cancelListening()
             voice = .idle
-            then?()
+            CursorModel.shared.mode = .pointer
+            return
+        }
+        voice = .thinking
+        Brain.shared.endDictation { [self] _ in
+            if voice == .thinking { voice = .idle }
+            CursorModel.shared.mode = .pointer
         }
     }
 
@@ -700,19 +817,9 @@ final class AppState {
         guard !text.isEmpty else { return }
         closeTextMode()
         generation += 1
-        if phase == .main { talksUsed = min(25, talksUsed + 1) }
-        let lower = text.lowercased()
-        let wantsDrawing = ["draw", "show", "where", "point", "circle"].contains { lower.contains($0) }
-        think { [self] in
-            if wantsDrawing {
-                // Demo of the AI drawing on screen. With a backend, a vision model picks the target.
-                speak("here! watch this (ˆ▽ˆ)") {
-                    WindowRegistry.shared.drawDemoAnnotation()
-                }
-            } else {
-                speak(DemoData.mainReplies[(talksUsed + text.count) % DemoData.mainReplies.count])
-            }
-        }
+        CursorModel.shared.clearAnnotation()
+        let step: TourStep? = phase == .tour ? tourStep : nil
+        Brain.shared.ask(text, speakAloud: voiceReplies, tourHint: tourHint(step), observer: turnObserver(step))
     }
 
     // MARK: - Notch / Home navigation
@@ -724,6 +831,9 @@ final class AppState {
         default: break
         }
     }
+
+    /// Without Buddies, Home is just Settings.
+    var homeShowsSettingsOnly: Bool { !Features.buddies }
 
     var firstUnreadOrSuggestions: String {
         agents.first(where: { $0.unread })?.id ?? "suggestions"
@@ -740,6 +850,10 @@ final class AppState {
     }
 
     func openHome(agentID: String) {
+        guard Features.buddies else {
+            openSettings(.general)
+            return
+        }
         selectAgent(agentID)
         withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { notchMode = .home }
         WindowRegistry.shared.focusNotch()

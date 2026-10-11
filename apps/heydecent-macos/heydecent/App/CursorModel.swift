@@ -35,6 +35,8 @@ final class CursorModel {
 
     private var recordingStroke = false
     private var strokeLength: CGFloat = 0
+    /// Every point drawn while the talk keys are held (the visible ink fades, this doesn't).
+    private var drawnPath: [CGPoint] = []
     /// Pointer position when the drawing finished; moving away from it dismisses the drawing.
     private var annotationAnchor: CGPoint?
     private var lastMouse = CGPoint.zero
@@ -66,10 +68,12 @@ final class CursorModel {
                 let d = hypot(local.x - last.point.x, local.y - last.point.y)
                 if d > 2 {
                     stroke.append(InkPoint(point: local, time: now))
+                    drawnPath.append(local)
                     strokeLength += d
                 }
             } else {
                 stroke.append(InkPoint(point: local, time: now))
+                drawnPath.append(local)
             }
         }
         // The trail fades behind the pointer; drop expired points.
@@ -103,13 +107,43 @@ final class CursorModel {
         return duration
     }
 
+    // MARK: Streaming reply bubble
+
+    /// Shows (or updates) the bubble with a reply that's still being spoken.
+    func showReply(_ text: String) {
+        sayGeneration += 1
+        if bubble != text { bubble = text }
+        if !bubbleVisible {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { bubbleVisible = true }
+        }
+    }
+
+    /// Hides the bubble after `hold` seconds unless something new is shown first.
+    func hideReply(after hold: Double) {
+        let gen = sayGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
+            guard gen == sayGeneration else { return }
+            withAnimation(.easeOut(duration: 0.3)) { bubbleVisible = false }
+        }
+    }
+
+    func hideBubble() {
+        sayGeneration += 1
+        guard bubbleVisible else { return }
+        withAnimation(.easeOut(duration: 0.2)) { bubbleVisible = false }
+    }
+
     // MARK: Freehand stroke (circle-to-ask)
 
     func beginStroke() {
         stroke = []
+        drawnPath = []
         strokeLength = 0
         recordingStroke = true
     }
+
+    /// The full path drawn during the last hold, in overlay coordinates.
+    var lastDrawnPath: [CGPoint] { drawnPath }
 
     /// Stops recording; the remaining trail fades out on its own. Returns the drawn length in points.
     func endStroke() -> CGFloat {

@@ -374,7 +374,8 @@ final class WindowRegistry {
     private func updatePeek(mouse: CGPoint) {
         let app = AppState.shared
         let now = ProcessInfo.processInfo.systemUptime
-        guard app.phase == .main else { return }
+        // The peek previews Buddies; without them hovering the notch does nothing.
+        guard app.phase == .main, Features.buddies else { return }
 
         switch app.notchMode {
         case .idle:

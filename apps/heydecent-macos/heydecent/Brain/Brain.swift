@@ -97,7 +97,19 @@ final class Brain {
         let front = lastFrontApp
         captureTask = Task { await ScreenCapture.grab(frontApp: front) }
         startEars()
-        MicMonitor.shared.start()
+        startMic()
+    }
+
+    /// Starts the mic, asking for permission the first time it's needed.
+    private func startMic() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                if granted { DispatchQueue.main.async { AppState.shared.permissionGranted.insert(.microphone) } }
+            }
+        default:
+            MicMonitor.shared.start()
+        }
     }
 
     /// The talk keys came up: finish the transcript and answer it.
@@ -236,7 +248,7 @@ final class Brain {
         dictating = true
         liveTranscript = ""
         startEars()
-        MicMonitor.shared.start()
+        startMic()
     }
 
     /// Finishes dictation and types the text where the user's cursor is.

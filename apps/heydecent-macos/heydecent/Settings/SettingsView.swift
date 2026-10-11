@@ -26,6 +26,7 @@ struct SettingsSidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     item(.account)
                     item(.general)
+                    item(.models)
                     item(.invite)
                     groupLabel(Brand.name)
                     item(.voice)
@@ -33,9 +34,11 @@ struct SettingsSidebar: View {
                     item(.dictation)
                     item(.shortcuts)
                     item(.cursor)
-                    groupLabel("Work")
-                    item(.agents)
-                    item(.integrations)
+                    if Features.buddies {
+                        groupLabel("Work")
+                        item(.agents)
+                        item(.integrations)
+                    }
                 }
                 .padding(.horizontal, 14)
             }
@@ -61,7 +64,12 @@ struct SettingsSidebar: View {
             .padding(.bottom, 6)
     }
 
+    @ViewBuilder
     private func item(_ section: SettingsSection) -> some View {
+        if section.isVisible { itemRow(section) }
+    }
+
+    private func itemRow(_ section: SettingsSection) -> some View {
         SettingsSidebarItem(section: section, selected: section == selected) {
             app.homeRoute = .settings(section)
         }

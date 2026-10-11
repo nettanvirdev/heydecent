@@ -132,7 +132,7 @@ private struct NotchBody: View {
                 .padding(.horizontal, ear)
         case .textMode:
             TextModeView(notchHeight: metrics.size.height)
-                .frame(width: 406, height: max(93, metrics.size.height + 60), alignment: .top)
+                .frame(width: 406, height: NotchLayout.textModeHeight(metrics.size.height), alignment: .top)
                 .padding(.horizontal, ear)
         case .peek:
             PeekView()
@@ -175,7 +175,7 @@ private struct NotchBody: View {
                 .transition(.notchContent)
         case .textMode:
             TextModeView(notchHeight: metrics.size.height)
-                .frame(width: 406, height: max(93, metrics.size.height + 60), alignment: .top)
+                .frame(width: 406, height: NotchLayout.textModeHeight(metrics.size.height), alignment: .top)
                 .padding(.horizontal, ear)
                 .transition(.notchContent)
         case .peek:

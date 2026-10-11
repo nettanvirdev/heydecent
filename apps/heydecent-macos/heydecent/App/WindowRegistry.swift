@@ -50,6 +50,8 @@ enum NotchLayout {
     static let canvasWidth: CGFloat = 1000
     static let homeBody = CGSize(width: 874, height: 560)
     static let earRadius: CGFloat = 6
+    /// Text mode: the close/speaker row beside the notch, then the field clear of the notch's bottom edge.
+    static func textModeHeight(_ notch: CGFloat) -> CGFloat { max(100, notch + 8 + 40 + 16) }
     /// The hover panel: Buddies and their files, or (without Buddies) recent questions.
     static var peekSize: CGSize { Features.buddies ? CGSize(width: 440, height: 477) : CGSize(width: 420, height: 318) }
 
@@ -62,7 +64,7 @@ enum NotchLayout {
             return n
         case .card:
             return CGSize(width: 420, height: 202)
-        case .textMode: return CGSize(width: 406, height: max(93, n.height + 60))
+        case .textMode: return CGSize(width: 406, height: textModeHeight(n.height))
         case .peek: return peekSize
         case .home: return CGSize(width: homeBody.width, height: n.height + homeBody.height)
         }

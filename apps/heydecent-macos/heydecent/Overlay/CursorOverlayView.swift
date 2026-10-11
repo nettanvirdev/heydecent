@@ -21,6 +21,19 @@ struct CursorOverlayView: View {
                 CompanionCursor(mode: cursor.mode, color: app.cursorColor.color)
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
 
+                if let question = cursor.thinkingAbout, !cursor.bubbleVisible {
+                    GeometryReader { g in
+                        let width: CGFloat = 260
+                        let flip = cursor.position.x + 10 + width > g.size.width - 8
+                        ThinkingBubble(question: question)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: width, alignment: flip ? .topTrailing : .topLeading)
+                            .offset(x: flip ? max(8, cursor.position.x - width + 4) : cursor.position.x + 10,
+                                    y: min(cursor.position.y + 24, g.size.height - 90))
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: flip ? .topTrailing : .topLeading)))
+                    }
+                }
+
                 if cursor.bubbleVisible, !cursor.bubble.isEmpty {
                     GeometryReader { g in
                         // Near the right edge the bubble hangs to the left of the cursor instead of running off screen.
@@ -82,6 +95,38 @@ struct CompanionCursor: View {
         }
         .frame(width: 22, height: 22)
         .animation(.spring(response: 0.25, dampingFraction: 0.75), value: mode)
+    }
+}
+
+/// What the user asked, shown with animated dots while the brain thinks.
+struct ThinkingBubble: View {
+    let question: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(question)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(2)
+                .truncationMode(.tail)
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 5, height: 5)
+                            .opacity(0.35 + 0.65 * max(0, sin(t * 6 - Double(i) * 0.9)))
+                    }
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x2F4E8F).opacity(0.92)))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .shadow(color: Color(hex: 0x4F86F7).opacity(0.4), radius: 8)
     }
 }
 

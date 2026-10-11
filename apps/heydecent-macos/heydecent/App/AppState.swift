@@ -108,7 +108,7 @@ final class AppState {
     var showAccessibilityHelper = false
     var textInput = ""
     /// Speak text-mode replies out loud (the speaker toggle in the text box).
-    var voiceReplies = false { didSet { UserDefaults.standard.set(voiceReplies, forKey: "settings.voiceReplies") } }
+    var voiceReplies = true { didSet { UserDefaults.standard.set(voiceReplies, forKey: "settings.speakTypedReplies") } }
     /// Hold-to-dictate (or hands-free dictation) is running.
     var dictationActive = false
     var handsFreeDictation = false
@@ -253,7 +253,7 @@ final class AppState {
         let d = UserDefaults.standard
         if d.object(forKey: "settings.showInDock") != nil { showInDock = d.bool(forKey: "settings.showInDock") }
         if d.object(forKey: "settings.showInRecordings") != nil { showInRecordings = d.bool(forKey: "settings.showInRecordings") }
-        voiceReplies = d.bool(forKey: "settings.voiceReplies")
+        voiceReplies = d.object(forKey: "settings.speakTypedReplies") as? Bool ?? true
         hideCursor = d.bool(forKey: "settings.hideCursor")
         if let c = d.string(forKey: "settings.cursorColor").flatMap(CursorColor.init(rawValue:)) { cursorColor = c }
         if let raw = d.dictionary(forKey: "settings.shortcuts") as? [String: [String]] {

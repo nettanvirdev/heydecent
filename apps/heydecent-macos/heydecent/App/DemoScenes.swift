@@ -50,6 +50,17 @@ enum DemoScenes {
                 }
             }
         }
+        // QA: open text mode, type, send: `-typeAsk "what's this"`.
+        if let i = args.firstIndex(of: "-typeAsk"), i + 1 < args.count {
+            let text = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                AppState.shared.openTextMode()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    AppState.shared.textInput = text
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { AppState.shared.submitText() }
+                }
+            }
+        }
         // QA: hold the talk keys while an audio file plays into the recognizer: `-pttFile /tmp/q.aiff`.
         if let i = args.firstIndex(of: "-pttFile"), i + 1 < args.count {
             let url = URL(fileURLWithPath: args[i + 1])

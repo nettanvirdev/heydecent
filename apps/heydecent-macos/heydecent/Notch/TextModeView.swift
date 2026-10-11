@@ -28,7 +28,7 @@ struct TextModeView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .frame(height: max(notchHeight - 4, 26))
+            .frame(height: max(notchHeight + 8, 30))
             .padding(.trailing, 16)
 
             HStack(spacing: 10) {

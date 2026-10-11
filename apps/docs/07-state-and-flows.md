@@ -71,7 +71,7 @@ then apply "-scene <name>" if present (QA)
 9. → allSet. **Meet HeyDecent** → notch idle, `startTour()` (the founder video and "show you around" card were removed).
 Any card: `✕` / "Skip this step" = advance; "Start setup over" = beginOnboarding.
 
-## 4. Intro (15 s)
+## 4. Intro (removed)
 
 *(The founder intro video was removed: Meet HeyDecent starts the tour directly.)*
 

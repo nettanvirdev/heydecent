@@ -1,0 +1,366 @@
+// Buttons (apps/docs/03-components.md § Buttons; macOS Design/Buttons.swift).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Glyph } from "../icons.slint";
+
+// 0 blue, 1 mint, 2 white
+export global Candy {
+    public pure function stops(tint: int, enabled: bool) -> [color] {
+        if !enabled { return [#A9B2C6, #939DB3, #838EA6, #76809A]; }
+        if tint == 1 { return [#EFFCF2, #D3F2DB, #B7E7C5, #A2DAB2]; }
+        if tint == 2 { return [#FFFFFF, #F4F4F6, #E4E5E9, #D3D4DA]; }
+        return [#EFF4FD, #CCE2FE, #AFD3FF, #9ECAEE];
+    }
+    public pure function border(tint: int) -> color {
+        if tint == 1 { return #5E9D72; }
+        if tint == 2 { return #8D8E94; }
+        return #2A2C9C;
+    }
+}
+
+// The glossy "aqua" capsule: the product's signature surface. Fills its parent.
+export component CandyCapsule {
+    width: 100%;
+    height: 100%;
+    in property <int> tint;
+    in property <bool> enabled: true;
+    in property <bool> pressed;
+    in property <bool> outer-ring: true;
+    in property <bool> glass;               // the frosted variant used inside the setup card
+    private property <color> c0: !root.enabled ? #A9B2C6 : root.tint == 1 ? #EFFCF2 : root.tint == 2 ? #FFFFFF : #EFF4FD;
+    private property <color> c1: !root.enabled ? #939DB3 : root.tint == 1 ? #D3F2DB : root.tint == 2 ? #F4F4F6 : #CCE2FE;
+    private property <color> c2: !root.enabled ? #838EA6 : root.tint == 1 ? #B7E7C5 : root.tint == 2 ? #E4E5E9 : #AFD3FF;
+    private property <color> c3: !root.enabled ? #76809A : root.tint == 1 ? #A2DAB2 : root.tint == 2 ? #D3D4DA : #9ECAEE;
+    private property <length> r: self.height / 2;
+
+    // 1. outer dark ring, 1.5 outside
+    Rectangle {
+        x: -1.5px; y: -1.5px; width: parent.width + 3px; height: parent.height + 3px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: root.outer-ring ? (root.glass ? #0000004d : #00000073) : transparent;
+    }
+    // glow under the glass variant
+    if root.glass: Rectangle {
+        border-radius: root.r;
+        background: transparent;
+        drop-shadow-color: root.enabled ? #AFD3FF40 : transparent;
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 2px;
+    }
+    // 2. fill
+    Rectangle {
+        border-radius: root.r;
+        background: root.glass
+            ? @linear-gradient(180deg, root.c0.with-alpha(0.88) 0%, root.c1.with-alpha(0.76) 30%, root.c2.with-alpha(0.68) 65%, root.c3.with-alpha(0.80) 100%)
+            : @linear-gradient(180deg, root.c0 0%, root.c1 28%, root.c2 62%, root.c3 100%);
+    }
+    // 3. top specular band
+    Rectangle {
+        width: Math.max(0px, parent.width - parent.height * 0.55);
+        height: parent.height * 0.42;
+        y: 2px;
+        border-radius: self.height / 2;
+        background: @linear-gradient(180deg, #ffffff.with-alpha(root.glass ? (root.enabled ? 0.75 : 0.3) : (root.enabled ? 0.9 : 0.35)) 0%, #ffffff00 100%);
+    }
+    // 4. bottom reflection line (solid variant only)
+    if !root.glass: Rectangle {
+        width: Math.max(0px, parent.width - parent.height);
+        height: 1.5px;
+        y: parent.height - 3.5px - 0.75px;
+        border-radius: 0.75px;
+        background: #ffffff.with-alpha(root.enabled ? 0.6 : 0.2);
+    }
+    // 5. border
+    Rectangle {
+        border-radius: root.r;
+        border-width: 1px;
+        border-color: root.glass
+            ? @linear-gradient(180deg, #ffffffd9 0%, #ffffff40 50%, #ffffff8c 100%)
+            : Candy.border(root.tint).with-alpha(root.enabled ? 1 : 0.35);
+    }
+    if root.glass: Rectangle {
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Candy.border(root.tint).with-alpha(root.enabled ? 0.45 : 0.2);
+    }
+    // pressed: brightness −7 %
+    Rectangle {
+        border-radius: root.r;
+        background: root.pressed ? #00000014 : transparent;
+    }
+}
+
+// Black label with the embossed white line under it.
+export component EmbossedText {
+    in property <string> text;
+    in property <length> font-size: 15px;
+    in property <int> font-weight: 600;
+    in property <bool> enabled: true;
+    in property <color> color: root.enabled ? #000000 : #00000073;
+    horizontal-stretch: 0;
+
+    if root.enabled: Text {
+        y: 1px;
+        height: parent.height;
+        text: root.text;
+        color: #ffffffa6;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        vertical-alignment: center;
+    }
+    label := Text {
+        y: 0;
+        height: parent.height;
+        text: root.text;
+        color: root.color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        vertical-alignment: center;
+    }
+    preferred-width: label.preferred-width;
+    preferred-height: label.preferred-height;
+}
+
+export component CandyButton {
+    in property <string> text;
+    in property <Glyph> icon;
+    in property <length> icon-size: root.font-size;
+    in property <int> tint;
+    in property <bool> enabled: true;
+    in property <bool> glass;
+    in property <bool> outer-ring: root.tint != 2;
+    in property <length> font-size: 15px;
+    in property <length> padding-x: 22px;
+    in property <length> icon-gap: 7px;
+    in property <bool> full-width;
+    callback clicked();
+
+    height: 40px;
+    min-width: self.height;
+    horizontal-stretch: root.full-width ? 1 : 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    transform-scale: touch.pressed && root.enabled ? 0.97 : 1;
+    animate transform-scale { duration: 180ms; easing: cubic-bezier(0.3, 1.4, 0.5, 1); }
+
+    CandyCapsule {
+        tint: root.tint;
+        enabled: root.enabled;
+        pressed: touch.pressed && root.enabled;
+        outer-ring: root.outer-ring;
+        glass: root.glass;
+    }
+    HorizontalLayout {
+        padding-left: root.padding-x;
+        padding-right: root.padding-x;
+        spacing: root.icon-gap;
+        alignment: center;
+        if root.icon.s != "" || root.icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.icon;
+            size: root.icon-size;
+            color: root.enabled ? #000000 : #00000073;
+            stroke-width: self.size / 8;
+        }
+        EmbossedText {
+            text: root.text;
+            font-size: root.font-size;
+            enabled: root.enabled;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Dark capsule for secondary actions ("Type…", chips, "Apps +", "Open", "Cancel").
+export component DarkCapsule {
+    in property <string> text;
+    in property <Glyph> icon;
+    in property <length> icon-size: root.font-size;
+    in property <Glyph> trailing-icon;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 600;
+    in property <length> padding-x: 14px;
+    in property <color> fg: Theme.text-primary;
+    in property <color> fill: #26272B;
+    in property <bool> enabled: true;
+    in property <bool> full-width;
+    in property <length> icon-gap: 5px;
+    in property <bool> truncate;            // flow chips never grow past their row
+    callback clicked();
+
+    height: 36px;
+    horizontal-stretch: root.full-width ? 1 : 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    transform-scale: touch.pressed ? 0.97 : 1;
+    animate transform-scale { duration: 180ms; easing: cubic-bezier(0.3, 1.4, 0.5, 1); }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: touch.pressed ? root.fill.with-alpha(0.7) : touch.has-hover ? root.fill.brighter(0.08) : root.fill;
+        border-width: 1px;
+        border-color: #ffffff1a;
+    }
+    HorizontalLayout {
+        padding-left: root.padding-x;
+        padding-right: root.padding-x;
+        spacing: root.icon-gap;
+        alignment: root.full-width ? start : center;
+        if root.icon.s != "" || root.icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.icon;
+            size: root.icon-size;
+            color: root.fg;
+            stroke-width: self.size / 9;
+        }
+        label := Text {
+            text: root.text;
+            color: root.enabled ? root.fg : root.fg.with-alpha(0.5);
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: root.full-width ? 1 : 0;
+        }
+        if root.trailing-icon.s != "" || root.trailing-icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.trailing-icon;
+            size: root.font-size * 0.85;
+            color: root.fg;
+            stroke-width: self.size / 7;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Small glossy white capsule ("Check for updates", "Change", "Open", "Edit character").
+export component WhitePill {
+    in property <string> text;
+    in property <Glyph> icon;
+    in property <length> font-size: 12px;
+    in property <length> padding-x: 12px;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 26px;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    transform-scale: touch.pressed ? 0.97 : 1;
+    animate transform-scale { duration: 150ms; }
+
+    CandyCapsule {
+        tint: 2;
+        outer-ring: false;
+        pressed: touch.pressed;
+        opacity: root.enabled ? 1 : 0.6;
+    }
+    HorizontalLayout {
+        padding-left: root.padding-x;
+        padding-right: root.padding-x;
+        spacing: 5px;
+        alignment: center;
+        if root.icon.s != "" || root.icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.icon;
+            size: root.font-size;
+            color: black;
+            stroke-width: self.size / 8;
+        }
+        Text {
+            text: root.text;
+            color: black;
+            font-size: root.font-size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Borderless icon in a round hit area that lights up on hover.
+export component IconButton {
+    in property <Glyph> icon;
+    in property <length> size: 14px;
+    in property <length> frame: 28px;
+    in property <color> color: Theme.text-secondary;
+    in property <string> tooltip;
+    callback clicked();
+
+    width: root.frame;
+    height: root.frame;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: touch.has-hover ? #ffffff14 : transparent;
+        animate background { duration: 120ms; }
+    }
+    Icon {
+        glyph: root.icon;
+        size: root.size * 1.2;
+        color: root.color;
+        stroke-width: self.size / 10;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// "‹ Back", "Skip demo": text that brightens on hover.
+export component TextLink {
+    in property <string> text;
+    in property <bool> chevron;
+    in property <length> font-size: 13px;
+    in property <color> color: Theme.text-secondary;
+    callback clicked();
+
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        spacing: 3px;
+        if root.chevron: Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: { s: "M15 5 L8 12 L15 19" };
+            size: root.font-size;
+            color: touch.has-hover ? Theme.text-primary : root.color;
+            stroke-width: 2.2px;
+        }
+        Text {
+            text: root.text;
+            color: touch.has-hover ? Theme.text-primary : root.color;
+            font-size: root.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

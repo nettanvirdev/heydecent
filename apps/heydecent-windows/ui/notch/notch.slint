@@ -1,0 +1,201 @@
+// The notch: one black shape that morphs between every mode, flush with the screen's top edge
+// (05-notch-and-motion.md; macOS NotchShape.swift + NotchRootView.swift). Width, height and bottom radius
+// are sprung by Rust; content is laid out at its final size and only revealed by the shape (it clips).
+
+import { Theme } from "../tokens.slint";
+import { BarsGlyph, ThinkingDots } from "../kit/controls.slint";
+import { UnreadBadge } from "../kit/art.slint";
+import { S, NotchMode, NotchCard, Voice, Phase } from "../state.slint";
+import { NotchCards } from "cards.slint";
+import { TextMode } from "textmode.slint";
+import { Peek } from "peek.slint";
+import { Home } from "../home/home.slint";
+
+// Concave "ear" filling the corner between the screen edge and the shape's side.
+export component Ear inherits Path {
+    in property <bool> right;
+    in property <length> size: 6px;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 6;
+    viewbox-height: 6;
+    commands: root.right ? "M6 0 C2 0 0 2 0 6 L0 -0.5 L6 -0.5 Z" : "M0 0 C4 0 6 2 6 6 L6 -0.5 L0 -0.5 Z";
+    fill: black;
+}
+
+// "Listening" / "Thinking" / "Speaking" with the coloured light leaking out of the right end.
+component VoiceWings {
+    width: 100%;
+    height: 100%;
+    in property <Voice> state;
+    in property <[float]> levels;
+    private property <color> glow: root.state == Voice.listening ? Theme.listening
+        : root.state == Voice.thinking ? Theme.thinking : Theme.speaking;
+    private property <float> t: animation-tick() / 1s;
+    animate glow { duration: 300ms; easing: ease-in-out; }
+
+    // the glow (outside layout, so its size never pushes the label)
+    Rectangle {
+        x: parent.width - 120px + 26px;
+        y: parent.height / 2 - 42px + 22px;
+        width: 120px;
+        height: 84px;
+        opacity: 0.86 + 0.14 * Math.sin(root.t * 360deg / 2.4);
+        background: @radial-gradient(circle, root.glow.with-alpha(0.62) 0%, root.glow.with-alpha(0.22) 36%, root.glow.with-alpha(0) 71%);
+    }
+    Text {
+        x: 22px;
+        text: root.state == Voice.listening ? "Listening" : root.state == Voice.thinking ? "Thinking" : "Speaking";
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: parent.width - 22px - 26px;
+        width: 26px;
+        height: 16px;
+        if root.state == Voice.listening: BarsGlyph {
+            x: parent.width - self.width;
+            color: Theme.listening-bars;
+            levels: [root.levels[0] * 0.55, root.levels[1] * 0.7, root.levels[2] * 0.85, root.levels[3] * 1.0];
+            peak: 12px;
+        }
+        if root.state == Voice.thinking: ThinkingDots { x: parent.width - self.width; color: Theme.thinking-dots; }
+        if root.state == Voice.speaking: BarsGlyph {
+            x: parent.width - self.width;
+            color: Theme.speaking-bars;
+            levels: root.levels;
+            spacing: 2.2px;
+            peak: 14px;
+        }
+    }
+}
+
+// Shows/hides a piece of notch content: in = fade + scale from 0.97 (0.22 s, after the shape starts
+// growing); out to idle = fades while the shape swallows it; out to another mode = gone at once.
+component NotchContent {
+    in property <bool> shown;
+    in property <length> content-w;
+    in property <length> content-h;
+    private property <bool> to-idle: S.notch-mode == NotchMode.idle;
+    width: root.content-w;
+    height: root.content-h;
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity {
+        duration: root.shown ? 220ms : root.to-idle ? 240ms : 0ms;
+        delay: root.shown ? 80ms : 0ms;
+        easing: root.shown ? ease-out : ease-in;
+    }
+    transform-origin: { x: self.width / 2, y: 0 };
+    transform-scale: root.shown ? 1 : 0.97;
+    animate transform-scale { duration: root.shown ? 220ms : 0ms; delay: root.shown ? 80ms : 0ms; easing: ease-out; }
+    @children
+}
+
+// Fixed canvas (1000 × 680) at the top centre of the screen.
+export component Notch {
+    width: 1000px;
+    height: 680px;
+    // what the window lets clicks through to (Rust reads it each frame)
+    out property <length> shape-x: (self.width - S.target-w) / 2 - 6px;
+    private property <bool> expanded: S.notch-mode != NotchMode.idle;
+    private property <bool> is-card: S.notch-mode == NotchMode.card;
+    private property <bool> card-wide: S.notch-card == NotchCard.show-around;
+    // the voice state the wings show, kept through their fade-out
+    private property <Voice> voice: S.voice;
+    private property <Voice> last-voice: Voice.listening;
+    changed voice => { if self.voice != Voice.idle { self.last-voice = self.voice; } }
+    init => { if self.voice != Voice.idle { self.last-voice = self.voice; } }
+
+    public function focus-text() { text-mode.focus-input(); }
+
+    // ── everything except Home ──────────────────────────────────────────
+    body-group := Rectangle {
+        x: (parent.width - S.notch-w) / 2;
+        y: 0;
+        width: S.notch-w;
+        height: S.notch-h;
+        opacity: S.home-shown ? 0 : 1;
+        animate opacity { duration: 200ms; }
+
+        Ear { x: -6px; y: 0; }
+        Ear { x: parent.width; y: 0; right: true; }
+        shape := Rectangle {
+            background: black;
+            border-bottom-left-radius: S.notch-r;
+            border-bottom-right-radius: S.notch-r;
+            drop-shadow-color: root.expanded ? #00000073 : #00000000;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 10px;
+            animate drop-shadow-color { duration: 300ms; }
+            clip: true;
+
+            // the peek's graphite body fades in on the same shape
+            Rectangle {
+                opacity: S.notch-mode == NotchMode.peek ? 1 : 0;
+                animate opacity { duration: 300ms; }
+                background: @linear-gradient(180deg, #000000 0%, #000000 10%, #1D1D1D 24%, #1F1F1F 100%);
+            }
+
+            // idle: voice wings or the unread badge, laid out at the target width
+            NotchContent {
+                x: (parent.width - S.target-w) / 2;
+                y: 0;
+                content-w: S.target-w;
+                content-h: S.hw-h;
+                shown: S.notch-mode == NotchMode.idle;
+                // fades in after the shape starts growing and out as it shrinks (0.2 s each way),
+                // still showing the last state while it goes
+                Rectangle {
+                    opacity: S.voice != Voice.idle ? 1 : 0;
+                    visible: self.opacity > 0;
+                    animate opacity { duration: 200ms; delay: S.voice != Voice.idle ? 80ms : 0ms; easing: ease-out; }
+                    VoiceWings { state: root.last-voice; levels: S.voice-levels; }
+                }
+                if S.voice == Voice.idle && S.phase == Phase.main && S.unread-count > 0: UnreadBadge {
+                    x: 16px;
+                    y: (parent.height - self.height) / 2;
+                    count: S.unread-count;
+                }
+            }
+            NotchContent {
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                content-w: root.card-wide ? 460px : 420px;
+                content-h: root.card-wide ? 166px : 202px;
+                shown: root.is-card;
+                NotchCards { }
+            }
+            NotchContent {
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                content-w: 406px;
+                content-h: Math.max(93px, S.hw-h + 60px);
+                shown: S.notch-mode == NotchMode.text-mode;
+                text-mode := TextMode { }
+            }
+            NotchContent {
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                content-w: 440px;
+                content-h: 477px;
+                shown: S.notch-mode == NotchMode.peek;
+                if S.notch-mode == NotchMode.peek || self.opacity > 0: Peek { }
+            }
+        }
+        // the idle notch is a button: it opens Home (main phase)
+        if S.notch-mode == NotchMode.idle: TouchArea {
+            mouse-cursor: pointer;
+            clicked => { S.notch-clicked(); }
+        }
+    }
+
+    // ── Home, grown out of the notch ────────────────────────────────────
+    if S.home-shown || S.home-grow > 0.001: Home {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+    }
+}
+

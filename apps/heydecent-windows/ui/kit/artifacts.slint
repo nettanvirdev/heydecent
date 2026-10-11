@@ -1,0 +1,307 @@
+// Files the Buddies make, drawn (no image assets): thumbnails, the tilted chat card, the peek stack and
+// the full preview pages (macOS Home/ArtifactViews.swift).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+
+// kind: 0 brief (PDF), 1 web hero (PNG), 2 music card (PNG), 3 notes (PDF)
+export struct ArtifactData {
+    id: string,
+    file-name: string,
+    short-name: string,
+    kind: int,
+}
+
+export global ArtifactKinds {
+    public pure function label(kind: int) -> string {
+        return kind == 1 || kind == 2 ? "PNG" : "PDF";
+    }
+}
+
+// A miniature rendering, filling its parent.
+export component ArtifactThumbnail {
+    width: 100%;
+    height: 100%;
+    in property <int> kind;
+    private property <length> w: self.width;
+
+    if root.kind == 0 || root.kind == 3: Rectangle {
+        background: white;
+        VerticalLayout {
+            padding: root.w * 0.07;
+            spacing: root.w * 0.035;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: root.w * 0.5;
+                    height: Math.max(1px, root.w * 0.04);
+                    border-radius: self.height / 2;
+                    background: #1F3A68;
+                }
+            }
+            HorizontalLayout {
+                spacing: root.w * 0.04;
+                alignment: stretch;
+                VerticalLayout {
+                    spacing: root.w * 0.025;
+                    alignment: start;
+                    for i in 5: Rectangle {
+                        height: Math.max(0.6px, root.w * 0.022);
+                        border-radius: self.height / 2;
+                        background: #B9C1CF;
+                    }
+                }
+                if root.kind == 0: Rectangle {
+                    width: root.w * 0.38;
+                    height: root.w * 0.26;
+                    background: @linear-gradient(180deg, #6C7FA8 0%, #1C2335 100%);
+                    Icon { glyph: Icons.airplane; size: root.w * 0.16; color: #ffffffcc; }
+                }
+            }
+            for row in 2: HorizontalLayout {
+                spacing: root.w * 0.03;
+                for col in 2: Rectangle {
+                    height: root.w * 0.2;
+                    border-radius: 1px;
+                    border-width: 0.5px;
+                    border-color: #C9D0DC;
+                }
+            }
+            Rectangle {
+                height: root.w * 0.14;
+                border-radius: 1px;
+                background: #1B2A44;
+            }
+        }
+    }
+    if root.kind == 1: Rectangle {
+        background: @linear-gradient(180deg, #FFF6EC 0%, #FFE3CB 100%);
+        VerticalLayout {
+            alignment: center;
+            spacing: root.w * 0.05;
+            Text {
+                text: "hello,\nfriend";
+                color: #E8562A;
+                font-size: Math.max(5px, root.w * 0.17);
+                font-weight: 900;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle { width: root.w * 0.42; height: root.w * 0.08; border-radius: self.height / 2; background: #1D1D1D; }
+            }
+            for i in 3: HorizontalLayout {
+                alignment: center;
+                Rectangle { width: root.w * 0.6; height: Math.max(0.6px, root.w * 0.025); border-radius: self.height / 2; background: #E2C9B4; }
+            }
+        }
+    }
+    if root.kind == 2: Rectangle {
+        background: @linear-gradient(135deg, #F27A3D 0%, #D9472B 100%);
+        Rectangle {
+            width: root.w * 0.55;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #1ED760;
+            VerticalLayout {
+                alignment: center;
+                spacing: root.w * 0.05;
+                transform-rotation: -8deg;
+                for i in 3: HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: root.w * (0.34 - i * 0.05);
+                        height: Math.max(1px, root.w * 0.05);
+                        border-radius: self.height / 2;
+                        background: #000000cc;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The big tilted file card in chats ("Space...shot.pdf · PDF · Open").
+export component ArtifactCard {
+    in property <ArtifactData> artifact;
+    callback clicked();
+    width: 134px;
+    height: 10px + 86px + 8px + 34px + 10px;
+    accessible-role: button;
+    accessible-label: root.artifact.file-name;
+    accessible-action-default => { root.clicked(); }
+
+    card := Rectangle {
+        transform-rotation: touch.has-hover ? 0deg : -2.5deg;
+        transform-scale: touch.has-hover ? 1.03 : 1;
+        animate transform-rotation, transform-scale { duration: 350ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+        border-radius: 14px;
+        background: @linear-gradient(180deg, #F4F1FF 0%, #E2DCF7 100%);
+        border-width: 1px;
+        border-color: #ffffffcc;
+        drop-shadow-color: #00000073;
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 6px;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            Rectangle {
+                width: 112px;
+                height: 86px;
+                border-radius: 6px;
+                clip: true;
+                ArtifactThumbnail { kind: root.artifact.kind; }
+                Rectangle { border-radius: 6px; border-width: 1px; border-color: #00000014; }
+            }
+            VerticalLayout {
+                spacing: 1px;
+                Text { text: root.artifact.short-name; color: #16161A; font-size: 13px; font-weight: 600; }
+                Text { text: ArtifactKinds.label(root.artifact.kind) + " · Open"; color: #6B6B78; font-size: 11.5px; }
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Up to three small overlapping file cards on the right of a peek row.
+export component ThumbnailStack {
+    in property <[ArtifactData]> artifacts;
+    in property <length> card-w: 34px;
+    in property <length> card-h: 42px;
+    private property <int> n: Math.min(3, root.artifacts.length);
+    width: root.card-w + (root.n - 1) * 12px;
+    height: root.card-h + 6px;
+    // the first card is on top, the others fan out behind it to the left
+    for i in root.n: Rectangle {
+        property <int> k: root.n - 1 - i;
+        x: root.width - root.card-w - self.k * 12px;
+        y: 3px;
+        width: root.card-w;
+        height: root.card-h;
+        transform-rotation: -6deg * self.k;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        border-radius: 5px;
+        Rectangle {
+            border-radius: 5px;
+            clip: true;
+            ArtifactThumbnail { kind: root.artifacts[root.n - 1 - i].kind; }
+        }
+        Rectangle { border-radius: 5px; border-width: 1.5px; border-color: #ffffffe6; }
+    }
+}
+
+// One competitor card on the brief.
+component Competitor {
+    in property <string> name;
+    in property <string> tag;
+    in property <string> body;
+    Rectangle { border-radius: 3px; border-width: 0.6px; border-color: #E5E7EB; }
+    Rectangle { x: 0; width: 2px; background: #1F3A68; }
+    VerticalLayout {
+        padding: 7px;
+        spacing: 3px;
+        alignment: start;
+        Text { text: root.name; font-size: 7.5px; font-weight: 700; color: #111827; wrap: word-wrap; }
+        Text { text: root.tag; font-size: 5.5px; font-weight: 700; color: #2563EB; wrap: word-wrap; }
+        Text { text: root.body; font-size: 6.5px; color: #4B5563; wrap: word-wrap; }
+    }
+}
+
+// The one-page SpaceX competitor brief.
+export component BriefPage {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle { width: 18px; height: 2.5px; y: (parent.height - self.height) / 2; border-radius: 1.25px; background: #1F3A68; }
+            Text { text: "SPACE LAUNCH / COMPETITOR SNAPSHOT"; font-size: 6.5px; font-weight: 700; color: #1F3A68; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "11 OCTOBER 2026"; font-size: 6.5px; font-weight: 600; color: #6B7280; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: "SpaceX: who can compete?"; font-size: 17px; font-weight: 700; color: #111827; }
+            Text { text: "A quick read on commercial launch rivals and adjacent pressure"; font-size: 8px; color: #6B7280; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: stretch;
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 4px;
+                background: #F3F5F9;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    alignment: start;
+                    Text { text: "THE SHORT VERSION"; font-size: 6.5px; font-weight: 700; color: #2563EB; }
+                    Text {
+                        text: "SpaceX's strongest moat is the operating model: reusable boosters, frequent flights and demand from its own satellite network. Rivals attack different slices: government heavy lift, new reusable capacity, smaller payloads and European institutional missions.";
+                        font-size: 7.5px; color: #374151; wrap: word-wrap;
+                    }
+                }
+            }
+            VerticalLayout {
+                width: 130px;
+                spacing: 3px;
+                alignment: start;
+                Rectangle {
+                    height: 74px;
+                    border-radius: 3px;
+                    clip: true;
+                    background: @linear-gradient(180deg, #9FB3D9 0%, #2A3550 50%, #0F1424 100%);
+                    Rectangle { width: 5px; height: 34px; y: (parent.height - self.height) / 2 - 6px; border-radius: 2.5px; background: white; }
+                    Icon { y: (parent.height - self.height) / 2 + 18px; glyph: Icons.flame-fill; size: 18px; color: #FFC46B; transform-rotation: 180deg; }
+                }
+                Text { text: "NASA SLS — LAUNCH PHOTO"; font-size: 5.5px; font-weight: 700; color: #374151; }
+            }
+        }
+        Text { text: "Four competitors, four different pressure points"; font-size: 8.5px; font-weight: 700; color: #111827; }
+        GridLayout {
+            spacing: 6px;
+            Row {
+                Competitor { name: "Blue Origin · New Glenn"; tag: "EMERGING HEAVY-LIFT CHALLENGER"; body: "Reusable first-stage design and large-payload capacity make New Glenn the closest new heavy-lift entrant."; }
+                Competitor { name: "ULA · Vulcan"; tag: "GOVERNMENT AND HIGH-ENERGY MISSIONS"; body: "Vulcan brings an established national-security launch provider and access to demanding orbits."; }
+            }
+            Row {
+                Competitor { name: "Rocket Lab · Electron / Neutron"; tag: "SMALL LAUNCH NOW, MEDIUM LIFT NEXT"; body: "Electron serves the dedicated small-payload niche. Neutron is the planned medium-lift expansion."; }
+                Competitor { name: "Arianespace · Ariane 6"; tag: "EUROPEAN INSTITUTIONAL DEMAND"; body: "Ariane 6 gives Europe an independent heavy-launch option for public and commercial missions."; }
+            }
+        }
+        Rectangle {
+            border-radius: 4px;
+            background: #1B2A44;
+            VerticalLayout {
+                padding: 9px;
+                spacing: 3px;
+                Text { text: "WHAT TO WATCH"; font-size: 6.5px; font-weight: 700; color: #93C5FD; }
+                Text {
+                    text: "The near-term contest is segmented, not one-for-one. Track New Glenn's repeatability, ULA's national-security share and Neutron's transition from development to service.";
+                    font-size: 7.5px; color: white; wrap: word-wrap;
+                }
+            }
+        }
+        Text { text: "SOURCES & IMAGE CREDIT"; font-size: 5.5px; font-weight: 700; color: #6B7280; }
+    }
+}
+
+export component NotesPage {
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        alignment: start;
+        Text { text: "First build plan"; font-size: 17px; font-weight: 700; color: #111827; }
+        for line in ["Week 1 · Notch + voice states", "Week 2 · Onboarding tour", "Week 3 · Buddies and Home", "Week 4 · Polish and invite 10 people"]: HorizontalLayout {
+            spacing: 8px;
+            Icon { glyph: Icons.circle; size: 11px; color: #2563EB; stroke-width: 1.4px; }
+            Text { text: line; font-size: 10px; color: #374151; }
+        }
+    }
+}

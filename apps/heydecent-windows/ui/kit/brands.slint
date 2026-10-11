@@ -1,0 +1,141 @@
+// Stand-ins for third-party marks ("How'd you find this?" chips, Integrations). Drawn, not real logos
+// (macOS Design/BrandIcons.swift).
+
+import { Icon, Icons } from "../icons.slint";
+
+// 0 Instagram Ad, 1 Instagram, 2 YouTube Ad, 3 YouTube, 4 TikTok, 5 X/Twitter, 6 LinkedIn, 7 Reddit,
+// 8 ChatGPT, 9 Claude, 10 Google, 11 A friend, 12 Other
+export component SourceIcon {
+    in property <int> kind;
+    in property <length> size: 20px;
+    width: root.size;
+    height: root.size;
+
+    if root.kind <= 1: Rectangle {
+        border-radius: root.size * 0.28;
+        border-width: root.size * 0.12;
+        border-color: @linear-gradient(45deg, #FEDA75 0%, #FA7E1E 25%, #D62976 50%, #962FBF 75%, #4F5BD5 100%);
+        Rectangle {
+            width: root.size * 0.48;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: root.size * 0.11;
+            border-color: @linear-gradient(45deg, #FA7E1E 0%, #D62976 50%, #962FBF 100%);
+        }
+    }
+    if root.kind == 2 || root.kind == 3: Rectangle {
+        height: root.size * 0.72;
+        border-radius: root.size * 0.22;
+        background: #FF0033;
+        Icon { glyph: Icons.play-fill; size: root.size * 0.42; color: white; }
+    }
+    if root.kind == 4: Rectangle {
+        Icon { x: -1.2px; y: -1px; glyph: Icons.music-note; size: root.size; color: #25F4EE; stroke-width: root.size * 0.14; }
+        Icon { x: 1.2px; y: 1px; glyph: Icons.music-note; size: root.size; color: #FE2C55; stroke-width: root.size * 0.14; }
+        Icon { glyph: Icons.music-note; size: root.size; color: white; stroke-width: root.size * 0.14; }
+    }
+    if root.kind == 5: Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M4 3.5 L9.6 3.5 L20 20.5 L14.4 20.5 Z M19.4 3.5 L4.6 20.5";
+        fill: white;
+        stroke: white;
+        stroke-width: root.size * 0.07;
+    }
+    if root.kind == 6: Rectangle {
+        border-radius: root.size * 0.16;
+        background: #0A66C2;
+        Text { text: "in"; color: white; font-size: root.size * 0.62; font-weight: 900; }
+    }
+    if root.kind == 7: Rectangle {
+        border-radius: root.size / 2;
+        background: #FF4500;
+        Icon { glyph: Icons.smile-fill; size: root.size * 0.68; color: white; }
+    }
+    if root.kind == 8: Icon { glyph: Icons.hexagon-path; size: root.size; color: white; stroke-width: root.size * 0.08; }
+    if root.kind == 9: Icon { glyph: Icons.asterisk; size: root.size; color: #D97757; stroke-width: root.size * 0.17; }
+    if root.kind == 10: Rectangle {
+        // the four-colour "G"
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M18.4 7 A8 8 0 0 0 5.6 7"; fill: transparent; stroke: #EA4335; stroke-width: root.size * 0.17; }
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M5.6 7 A8 8 0 0 0 5.6 17"; fill: transparent; stroke: #FBBC05; stroke-width: root.size * 0.17; }
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M5.6 17 A8 8 0 0 0 18.4 17"; fill: transparent; stroke: #34A853; stroke-width: root.size * 0.17; }
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M18.4 17 A8 8 0 0 0 20 12 L12.5 12"; fill: transparent; stroke: #4285F4; stroke-width: root.size * 0.17; }
+    }
+    if root.kind == 11: Icon { glyph: Icons.people-fill; size: root.size * 0.86; color: #A6A6AE; }
+    if root.kind == 12: Icon { glyph: Icons.ellipsis; size: root.size * 0.8; color: #A6A6AE; }
+}
+
+// 0 Notion, 1 Linear, 2 GitHub, 3 Google Docs, 4 Google Calendar, 5 LinkedIn, 6 Gmail, 7 Slack, 8 Figma,
+// 9 Google Drive
+export component IntegrationIcon {
+    in property <int> kind;
+    in property <length> size: 26px;
+    width: root.size;
+    height: root.size;
+
+    if root.kind == 0: Rectangle {
+        border-radius: root.size * 0.18;
+        background: white;
+        Text { text: "N"; color: black; font-family: "Georgia"; font-size: root.size * 0.66; font-weight: 900; }
+    }
+    if root.kind == 1: Rectangle {
+        border-radius: root.size / 2;
+        background: @linear-gradient(135deg, #8E95F2 0%, #5E6AD2 100%);
+        Path {
+            viewbox-width: 24; viewbox-height: 24;
+            commands: "M6.5 13.5 L10.5 17.5 M6.5 9.5 L14.5 17.5 M8 7 L17 16";
+            fill: transparent;
+            stroke: #ffffffd9;
+            stroke-width: root.size * 0.07;
+            stroke-line-cap: round;
+        }
+    }
+    if root.kind == 2: Rectangle {
+        border-radius: root.size / 2;
+        background: #24292F;
+        Icon { glyph: Icons.cat-fill; size: root.size * 0.6; color: white; }
+    }
+    if root.kind == 3: Rectangle {
+        width: root.size * 0.74;
+        border-radius: root.size * 0.12;
+        background: #4285F4;
+        Icon { glyph: Icons.text-align-left; size: root.size * 0.48; color: white; stroke-width: root.size * 0.08; }
+    }
+    if root.kind == 4: Rectangle {
+        border-radius: root.size * 0.18;
+        background: #1A73E8;
+        Text { text: "31"; color: white; font-size: root.size * 0.48; font-weight: 700; }
+    }
+    if root.kind == 5: Rectangle {
+        border-radius: root.size * 0.16;
+        background: #0A66C2;
+        Text { text: "in"; color: white; font-size: root.size * 0.6; font-weight: 900; }
+    }
+    if root.kind == 6: Rectangle {
+        border-radius: root.size * 0.16;
+        background: white;
+        Icon { glyph: Icons.envelope-fill; size: root.size * 0.62; color: #EA4335; }
+    }
+    if root.kind == 7: Rectangle {
+        border-radius: root.size * 0.2;
+        background: #4A154B;
+        Icon { glyph: Icons.number; size: root.size * 0.6; color: white; stroke-width: root.size * 0.09; }
+    }
+    if root.kind == 8: Rectangle {
+        border-radius: root.size * 0.2;
+        background: #1E1E1E;
+        for c[i] in [#F24E1E, #FF7262, #A259FF, #1ABCFE, #0ACF83]: Rectangle {
+            width: root.size * 0.3;
+            height: self.width;
+            x: root.size * 0.2 + Math.mod(i, 2) * self.width;
+            y: root.size * 0.05 + Math.floor(i / 2) * self.width;
+            border-radius: self.width / 2;
+            background: c;
+        }
+    }
+    if root.kind == 9: Rectangle {
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M8.4 3.5 L15.6 3.5 L22 14.6 L18.4 20.8 Z"; fill: #F4B400; }
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M8.4 3.5 L2 14.6 L5.6 20.8 L12 9.7 Z"; fill: #0F9D58; }
+        Path { viewbox-width: 24; viewbox-height: 24; commands: "M5.6 20.8 L18.4 20.8 L22 14.6 L9.2 14.6 Z"; fill: #4285F4; }
+    }
+}

@@ -1,0 +1,287 @@
+// The app's state as the UI sees it (07-state-and-flows.md). Rust (src/app.rs) owns the flows and writes
+// here; both windows bind to it. Callbacks are how the UI asks Rust to do something.
+
+import { ArtifactData } from "kit/artifacts.slint";
+export { ArtifactData }
+
+export enum Phase { onboarding, notch-setup, intro, tour, main }
+export enum NotchMode { idle, card, text-mode, peek, home }
+export enum NotchCard { live, permission, all-set, show-around }
+export enum Voice { idle, listening, thinking, speaking }
+export enum CursorMode { pointer, listening, thinking }
+export enum Modal { none, new-buddy, edit-character, custom-connector, whats-new, feedback, bug, coming-soon }
+
+// role: 0 user, 1 agent, 2 activity
+export struct Message {
+    role: int,
+    text: string,
+    artifact: ArtifactData,
+    has-artifact: bool,
+    meta: string,
+}
+
+// status: 0 done, 1 working, 2 idle
+export struct Agent {
+    id: string,
+    name: string,
+    role: string,
+    summary: string,
+    description: string,
+    palette: int,
+    background: color,
+    time: string,
+    unread: bool,
+    badge: int,
+    suggestions: bool,
+    status: int,
+    artifacts: [ArtifactData],
+    messages: [Message],
+    next-steps: [string],
+    latest-update: string,
+}
+
+export struct Suggestion {
+    agent-name: string,
+    palette: int,
+    source: string,
+    title: string,
+    body: string,
+}
+
+export struct Integration {
+    kind: int,
+    name: string,
+    blurb: string,
+    connected: bool,
+}
+
+export struct Language {
+    name: string,
+    native: string,
+}
+
+export global AgentStatus {
+    public pure function label(status: int) -> string {
+        return status == 0 ? "Done" : status == 1 ? "Working" : "Idle";
+    }
+    public pure function color(status: int) -> color {
+        return status == 0 ? #F0B08A : status == 1 ? #5894F8 : #5E5E66;
+    }
+}
+
+export global S {
+    // ── phase & onboarding ────────────────────────────────────────────────
+    in property <Phase> phase;
+    in property <int> onboarding-step;          // 0 welcome, 1 source, 2 style, 3 hello
+    in property <int> selected-source: -1;
+    in-out property <int> character-style;      // 0 Dreamy Cloud, 1 Puff Pals
+    in property <bool> fly-away;
+    in property <float> fly: 0;                 // 0 → 1 while the card flies up into the notch
+    in property <length> card-w: 440px;
+    in property <length> card-h: 326px;
+
+    // ── notch ─────────────────────────────────────────────────────────────
+    in property <NotchMode> notch-mode;
+    in property <NotchCard> notch-card;
+    in property <int> permission-step;          // 0 microphone, 1 screen, 2 start with Windows
+    in property <[bool]> permission-opened: [false, false, false];
+    in property <Voice> voice;
+    in property <[float]> voice-levels: [0.35, 0.6, 0.9, 0.6, 0.35];
+    in-out property <string> text-input;
+    in-out property <bool> voice-replies;
+    in property <length> hw-w: 185px;           // the stand-in notch (Windows has no hardware one)
+    in property <length> hw-h: 32px;
+    // the shape, sprung by Rust (05-notch-and-motion.md § 10)
+    in property <length> notch-w: 185px;
+    in property <length> notch-h: 32px;
+    in property <length> notch-r: 10px;
+    in property <length> target-w: 185px;       // where the spring is heading (content lays out at this)
+    in property <float> home-grow;              // 0 → 1 as Home grows out of the notch
+    in property <bool> home-shown;
+
+    // ── intro video ───────────────────────────────────────────────────────
+    in property <bool> intro-visible;
+    in property <int> intro-caption;
+    in property <float> intro-progress;
+    in property <length> intro-x;
+    in property <length> intro-y;
+
+    // ── tour ──────────────────────────────────────────────────────────────
+    in property <int> tour-step;                // 0 hear … 6 one more
+    in property <[bool]> tour-done: [false, false, false, false, false, false, false];
+    in property <string> tour-status: "waiting for you...";
+    in-out property <bool> music-on: true;
+    in property <[string]> interview-bubbles;
+    in property <bool> interview-finished;
+    in property <bool> interview-speaking;
+    in-out property <string> interview-typed;
+    in property <bool> held-ctrl;
+    in property <bool> held-alt;
+    // the "circle anything" demo clip, drawn by Rust while that step shows (4 s loop)
+    in property <string> clip-loop;
+    in property <length> clip-cursor-x;
+    in property <length> clip-cursor-y;
+    in property <float> clip-fade: 1;
+
+    // ── home ──────────────────────────────────────────────────────────────
+    in property <[Agent]> agents;
+    in property <[Agent]> visible-agents;
+    in property <[Suggestion]> suggestions;
+    in property <string> selected-id: "suggestions";
+    in property <int> selected-index;           // in visible-agents, so the sidebar can scroll to it
+    in property <Agent> current-agent;          // the selected Buddy, whole
+    in property <bool> route-settings;
+    in property <int> section: 0;               // 0 general … 7 integrations
+    in-out property <bool> profile-open;
+    in property <ArtifactData> preview;
+    in property <bool> preview-open;
+    in property <string> preview-title;         // "SpaceX_Co...napshot.pdf"
+    in-out property <bool> preview-expanded;
+    in-out property <bool> sidebar-collapsed;
+    in-out property <string> home-search;
+    in-out property <bool> shortcuts-popover;
+    in-out property <Modal> modal;
+    in-out property <string> modal-arg;         // the Buddy being edited, or a "coming soon" title
+    in property <int> suggestion-index;
+    in property <[bool]> accepted: [false, false, false];
+    in-out property <string> chat-draft;
+    in-out property <bool> chat-typing;
+    in property <bool> holding-talk;
+    in property <int> unread-count;
+
+    // ── top right ─────────────────────────────────────────────────────────
+    in property <[Agent]> stack;
+    in-out property <bool> stack-collapsed;
+    in property <Agent> toast;
+    in property <bool> toast-visible;
+    in-out property <bool> toast-history-open;
+    in property <[Message]> toast-history;      // the toast Buddy's last four messages
+
+    // ── settings ──────────────────────────────────────────────────────────
+    in-out property <bool> show-in-taskbar: true;
+    in-out property <bool> show-in-recordings: true;
+    in-out property <bool> quick-peek: true;
+    in-out property <int> speed-index: 2;       // 0.5x 0.75x 1x 1.25x 1.5x
+    in-out property <string> voice-name: "Cedar";
+    in property <string> input-device: "System default";
+    in property <[string]> input-devices: ["System default"];
+    in-out property <bool> auto-detect-language: true;
+    in-out property <string> language: "English";
+    in-out property <string> language-search;
+    in-out property <int> cursor-color: 1;      // red, blue, yellow, green
+    in-out property <bool> hide-cursor;
+    in property <string> agent-folder: "HeyDecent default";
+    in-out property <bool> auto-approve: false;
+    in-out property <bool> always-allow-computer-use: false;
+    in-out property <bool> suggest-tasks: true;
+    in-out property <bool> speak-on-start-finish: true;
+    in-out property <bool> show-updates-beside-cursor: true;
+    in-out property <bool> see-legacy-agents: false;
+    in property <[Integration]> integrations;   // filtered by the search, connection state included
+    in property <[Language]> languages;         // filtered by the search
+    in property <[string]> custom-connectors;
+    in-out property <string> integration-search;
+    in property <int> update-state;             // 0 idle, 1 checking, 2 up to date
+    in property <bool> mic-test-active;
+    in property <[string]> keys-talk: ["Ctrl", "Alt"];
+    in property <[string]> keys-text: ["Ctrl", "Ctrl"];
+    in property <[string]> keys-dictate: ["Ctrl", "Win"];
+    in property <[string]> keys-hands-free: ["Ctrl", "Win", "Ctrl", "Win"];
+    in property <int> recording-shortcut: -1;
+
+    // ── live ──────────────────────────────────────────────────────────────
+    in property <float> mic-level;
+
+    // ── companion cursor & drawing (overlay coordinates) ──────────────────
+    in property <length> cursor-x: -100px;
+    in property <length> cursor-y: -100px;
+    in property <CursorMode> cursor-mode;
+    in property <string> bubble;
+    in property <bool> bubble-visible;
+    in property <bool> cursor-shown;
+    in property <string> ink-core;              // SVG commands of the tapered ribbon
+    in property <string> ink-glow;
+    in property <string> ink-halo;
+    in property <bool> annotation-visible;
+    in property <string> ann-circle;            // the wobbly loop, trimmed to progress (SVG commands)
+    in property <string> ann-arrow;
+    in property <length> ann-x;
+    in property <length> ann-y;
+    in property <length> ann-rx;
+    in property <length> ann-ry;
+    in property <string> ann-label;
+    in property <float> ann-progress;
+    in property <bool> ann-flip;
+    in property <length> ann-label-x;
+    in property <length> ann-label-y;
+
+    // ── what the UI asks Rust to do ───────────────────────────────────────
+    pure callback blank(string) -> bool;        // only whitespace?
+    callback get-started();
+    callback pick-source(int);
+    callback onboarding-back();
+    callback style-continue();
+    callback give-me-a-home();
+    callback lets-start();
+    callback permission-action();
+    callback skip-step();
+    callback start-setup-over();
+    callback meet();
+    callback show-me-around();
+    callback skip-intro();
+    callback tour-next();
+    callback tour-back();
+    callback skip-tour();
+    callback finish-tour();
+    callback answer-interview(string);
+    callback pick-input-device(string);
+    callback drag-onboarding();
+
+    callback notch-clicked();
+    callback open-home(string);
+    callback open-settings(int);
+    callback set-section(int);
+    callback close-home();
+    callback compact-view();
+    callback select-agent(string);
+    callback back-from-settings();
+    callback suggestion-step(int);
+    callback respond-suggestion(bool);
+    callback adjust-suggestion();
+    callback send-chat(string, string);
+    callback hold-talk(string, bool);
+    callback open-preview(ArtifactData);
+    callback close-preview();
+    callback copy-message(string);
+    callback preview-open-in-app();
+    callback preview-show-folder();
+    callback create-buddy(string, string, int);
+    callback set-palette(string, int);
+    callback add-connector(string, string);
+    callback remove-connector(string);
+    callback set-connected(string, bool);
+    callback quit();
+
+    callback toast-dismiss();
+    callback toast-close(string);
+    callback toast-open(string);
+    callback toast-file(string);
+    callback toast-next(string, string);
+    callback toast-follow-up(string);
+    callback toast-type();
+    callback stack-clicked(string);
+
+    callback text-submit();
+    callback text-close();
+    callback attach-file();
+
+    callback setting-changed(string);
+    callback check-updates();
+    callback replay-tour();
+    callback test-microphone();
+    callback choose-folder();
+    callback open-files-privacy();
+    callback preview-voice(string);
+    callback record-shortcut(int);
+    callback reset-shortcuts();
+}

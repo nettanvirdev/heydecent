@@ -1,0 +1,254 @@
+// Top-right corner: the docked stack of Buddy avatars and the "Done" toast (04-screens.md § F;
+// macOS TopRightView.swift).
+
+import { Theme, Brand, Motion } from "tokens.slint";
+import { Icon, Icons } from "icons.slint";
+import { CandyCapsule, DarkCapsule } from "kit/buttons.slint";
+import { AgentAvatar } from "kit/art.slint";
+import { ArtifactThumbnail } from "kit/artifacts.slint";
+import { S, Agent, AgentStatus } from "state.slint";
+
+component StackAvatar {
+    in property <Agent> agent;
+    width: 40px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: root.agent.name;
+    accessible-action-default => { S.stack-clicked(root.agent.id); }
+    // pops in
+    private property <bool> on;
+    init => { self.on = true; }
+    opacity: root.on ? 1 : 0;
+    transform-scale: !root.on ? 0.3 : touch.has-hover ? 1.08 : 1;
+    animate opacity, transform-scale { duration: 450ms; easing: Motion.bouncy; }
+
+    AgentAvatar { size: 40px; ring: true; palette: root.agent.palette; background: root.agent.background; suggestions: root.agent.suggestions; }
+    if root.agent.unread: Rectangle {
+        x: parent.width - 9px + 1px;
+        y: -1px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: Theme.unread-dot;
+        border-width: 1px;
+        border-color: #ffffffd9;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.stack-clicked(root.agent.id); } }
+}
+
+component Toast {
+    in property <Agent> agent;
+    width: 272px;
+    height: body.preferred-height;
+
+    Rectangle {
+        border-radius: 18px;
+        background: Theme.toast;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        drop-shadow-color: #00000073;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 8px;
+    }
+    TouchArea { }   // the card takes its own clicks
+    body := VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        // header
+        HorizontalLayout {
+            spacing: 8px;
+            AgentAvatar { y: (parent.height - self.height) / 2; size: 38px; palette: root.agent.palette; background: root.agent.background; suggestions: root.agent.suggestions; }
+            VerticalLayout {
+                spacing: 1px;
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: root.agent.name; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    alignment: start;
+                    Rectangle {
+                        width: 6px;
+                        Rectangle { height: 6px; border-radius: 3px; background: AgentStatus.color(root.agent.status); }
+                    }
+                    Text { text: AgentStatus.label(root.agent.status); font-size: 11.5px; font-weight: 500; color: AgentStatus.color(root.agent.status); }
+                }
+            }
+            DarkCapsule {
+                y: (parent.height - self.height) / 2;
+                text: "Open"; height: 24px; font-size: 12.5px; padding-x: 10px; fill: #37373A;
+                clicked => { S.toast-open(root.agent.id); }
+            }
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 12px;
+                background: x-touch.has-hover ? #444447 : #37373A;
+                border-width: 1px;
+                border-color: #ffffff1a;
+                accessible-role: button;
+                accessible-label: "Dismiss";
+                Icon { glyph: Icons.xmark; size: 11px; color: Theme.text-primary; stroke-width: 2.4px; }
+                x-touch := TouchArea { mouse-cursor: pointer; clicked => { S.toast-close(root.agent.id); } }
+            }
+        }
+        Text { text: root.agent.latest-update; font-size: 13px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
+        // the file
+        if root.agent.artifacts.length > 0: Rectangle {
+            height: 60px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    width: 48px;
+                    Rectangle {
+                        width: 46px;
+                        height: 56px;
+                        transform-rotation: -3deg;
+                        border-radius: 5px;
+                        drop-shadow-color: #00000066;
+                        drop-shadow-blur: 4px;
+                        drop-shadow-offset-y: 2px;
+                        Rectangle { border-radius: 5px; clip: true; ArtifactThumbnail { kind: root.agent.artifacts[0].kind; } }
+                        Rectangle { border-radius: 5px; border-width: 1.5px; border-color: #ffffffcc; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.agent.artifacts.length + (root.agent.artifacts.length == 1 ? " file" : " files");
+                        font-size: 13px; font-weight: 600; color: Theme.text-primary;
+                    }
+                    Text { text: "Click to open"; font-size: 11.5px; color: Theme.text-secondary; }
+                }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { S.toast-file(root.agent.id); } }
+        }
+        if root.agent.next-steps.length > 0: VerticalLayout {
+            spacing: 6px;
+            Text { text: "Suggested next:"; font-size: 11.5px; color: Theme.text-tertiary-13; }
+            HorizontalLayout {
+                alignment: start;
+                DarkCapsule {
+                    text: root.agent.next-steps[0]; height: 24px; font-size: 11.5px; padding-x: 9px; fill: #3A3A3D;
+                    clicked => { S.toast-next(root.agent.id, root.agent.next-steps[0]); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 40px;
+                horizontal-stretch: 1;
+                CandyCapsule { pressed: follow.pressed; }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    spacing: 7px;
+                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.mic-fill; size: 14px; color: black; stroke-width: 1.6px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 0;
+                        Text { text: "Follow up"; font-size: 13px; font-weight: 700; color: black; }
+                        Text { text: "hold " + S.keys-talk[0].to-lowercase() + " + " + S.keys-talk[1].to-lowercase(); font-size: 10px; font-weight: 500; color: #0000008c; overflow: elide; }
+                    }
+                }
+                follow := TouchArea { mouse-cursor: pointer; clicked => { S.toast-follow-up(root.agent.id); } }
+            }
+            DarkCapsule {
+                text: "Type..."; icon: Icons.keyboard; icon-size: 14px;
+                height: 40px; font-size: 13px; padding-x: 12px; fg: Theme.text-secondary; fill: #2A2A2C;
+                clicked => { S.toast-type(); }
+            }
+        }
+        if S.toast-history-open: VerticalLayout {
+            spacing: 6px;
+            for m in S.toast-history: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Icon {
+                    glyph: m.role == 0 ? Icons.person-fill : m.role == 2 ? Icons.check-circle-fill : Icons.bubble-fill;
+                    size: 10px;
+                    color: Theme.text-tertiary;
+                }
+                Text { text: m.text; font-size: 11.5px; color: Theme.text-secondary; wrap: word-wrap; overflow: elide; max-height: 32px; horizontal-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            HorizontalLayout {
+                spacing: 3px;
+                Text { text: "History"; font-size: 11.5px; font-weight: 500; color: Theme.text-tertiary-13; }
+                Icon { y: (parent.height - self.height) / 2; glyph: S.toast-history-open ? Icons.chevron-up : Icons.chevron-down; size: 9px; color: Theme.text-tertiary-13; stroke-width: 3px; }
+                TouchArea { mouse-cursor: pointer; clicked => { S.toast-history-open = !S.toast-history-open; } }
+            }
+        }
+    }
+}
+
+export component TopRight {
+    width: 340px;
+    height: 760px;
+    // what takes clicks, for the window's hit testing (in this component's coordinates)
+    out property <length> stack-height: S.stack.length == 0 ? 0 : 18px + (S.stack-collapsed ? 0 : S.stack.length * 48px);
+    out property <length> toast-height: S.toast-visible ? toast.height : 0;
+
+    if S.stack.length > 0: VerticalLayout {
+        x: parent.width - 24px - 42px;
+        y: 54px;
+        width: 42px;
+        spacing: 8px;
+        alignment: start;
+        // collapse capsule
+        Rectangle {
+            height: 18px;
+            border-radius: 9px;
+            background: #15161Ceb;
+            border-width: 1px;
+            border-color: #ffffff1a;
+            accessible-role: button;
+            accessible-label: S.stack-collapsed ? "Show " + Brand.agents : "Hide " + Brand.agents;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 3px;
+                Icon { y: (parent.height - self.height) / 2; glyph: S.stack-collapsed ? Icons.chevron-down : Icons.chevron-up; size: 10px; color: #6E9BFF; stroke-width: 3px; }
+                if S.stack-collapsed: Text { text: S.stack.length; font-size: 10px; font-weight: 700; color: #6E9BFF; vertical-alignment: center; }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { S.stack-collapsed = !S.stack-collapsed; } }
+        }
+        if !S.stack-collapsed: VerticalLayout {
+            spacing: 8px;
+            alignment: start;
+            for a in S.stack: HorizontalLayout {
+                padding-left: 1px;
+                StackAvatar { agent: a; }
+            }
+        }
+    }
+
+    // the toast slides in from the right; leaves by fading and shrinking toward its top right
+    private property <bool> snap;
+    private property <length> slide: 300px;
+    animate slide { duration: root.snap ? 0ms : 450ms; easing: Motion.spring; }
+    changed toast-shown => {
+        if self.toast-shown {
+            self.snap = true;
+            self.slide = 300px;
+            kick.running = true;
+        }
+    }
+    private property <bool> toast-shown: S.toast-visible;
+    kick := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.snap = false; root.slide = 0; } }
+
+    toast := Toast {
+        x: parent.width - 26px - self.width + (S.toast-visible ? root.slide : 0);
+        y: 62px;
+        agent: S.toast;
+        opacity: S.toast-visible ? 1 : 0;
+        visible: self.opacity > 0;
+        transform-origin: { x: self.width, y: 0 };
+        transform-scale: S.toast-visible ? 1 : 0.95;
+        animate opacity { duration: S.toast-visible ? 300ms : 180ms; easing: S.toast-visible ? ease-out : ease-in; }
+        animate transform-scale { duration: S.toast-visible ? 0ms : 180ms; easing: ease-in; }
+    }
+}

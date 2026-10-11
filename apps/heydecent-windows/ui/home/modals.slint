@@ -1,0 +1,302 @@
+// Modals over Home (04-screens.md § G7; macOS HomeModals.swift). Each keeps its own draft state, so
+// opening one again starts clean.
+
+import { Theme, Brand, Palettes } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton, DarkCapsule, IconButton } from "../kit/buttons.slint";
+import { SelectionTile, CheckBadge } from "../kit/controls.slint";
+import { CloudMascot } from "../kit/art.slint";
+import { S, Modal } from "../state.slint";
+
+component ModalHeader {
+    in property <string> title;
+    in property <string> subtitle;
+    HorizontalLayout {
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-size: 18px; font-weight: 700; color: Theme.text-primary; }
+            if root.subtitle != "": Text { text: root.subtitle; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: start;
+            IconButton { icon: Icons.xmark; size: 12px; frame: 26px; tooltip: "Close"; clicked => { S.modal = Modal.none; } }
+        }
+    }
+}
+
+component Field {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> autofocus;
+    VerticalLayout {
+        spacing: 5px;
+        Text { text: root.label; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+        Rectangle {
+            height: 32px;
+            border-radius: 8px;
+            background: Theme.field;
+            clip: true;
+            if input.text == "": Text {
+                x: 10px;
+                text: root.placeholder;
+                font-size: 13.5px;
+                color: Theme.text-tertiary;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                text <=> root.text;
+                font-size: 13.5px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: #4F86F780;
+                init => { if root.autofocus { self.focus(); } }
+            }
+        }
+    }
+}
+
+component NewBuddyModal {
+    private property <string> name;
+    private property <string> job;
+    private property <int> palette: 0;
+    width: 440px;
+    VerticalLayout {
+        spacing: 14px;
+        ModalHeader { title: "New " + Brand.agent; subtitle: "Give it a name and a job. It starts working right away."; }
+        HorizontalLayout {
+            spacing: 16px;
+            CloudMascot { y: (parent.height - self.height) / 2; size: 90px; palette: root.palette; bob: true; }
+            VerticalLayout {
+                spacing: 8px;
+                alignment: center;
+                Field { label: "Name"; placeholder: "e.g. Inbox Zero"; text <=> root.name; autofocus: true; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for i in 5: Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: Palettes.get(i).body;
+                        border-width: root.palette == i ? 2px : 0;
+                        border-color: white;
+                        TouchArea { mouse-cursor: pointer; clicked => { root.palette = i; } }
+                    }
+                }
+            }
+        }
+        Field { label: "What should it do?"; placeholder: "e.g. Every morning, summarize my unread email"; text <=> root.job; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
+            CandyButton {
+                text: "Create " + Brand.agent; height: 32px; font-size: 14px;
+                enabled: !S.blank(root.name);
+                clicked => { S.create-buddy(root.name, root.job, root.palette); }
+            }
+        }
+    }
+}
+
+component EditCharacterModal {
+    private property <int> current: S.current-agent.palette;
+    width: 470px;
+    VerticalLayout {
+        spacing: 16px;
+        ModalHeader { title: "Edit character"; subtitle: "Pick a look for " + S.current-agent.name + "."; }
+        HorizontalLayout {
+            spacing: 14px;
+            for i in 5: Rectangle {
+                width: 64px + 20px;
+                height: 64px * 0.72 + 20px;
+                SelectionTile { selected: root.current == i; }
+                CloudMascot { size: 64px; palette: i; glow: root.current == i; }
+                TouchArea { mouse-cursor: pointer; clicked => { S.set-palette(S.modal-arg, i); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            CandyButton { text: "Done"; height: 32px; font-size: 14px; clicked => { S.modal = Modal.none; } }
+        }
+    }
+}
+
+component ConnectorModal {
+    private property <string> name;
+    private property <string> url;
+    width: 420px;
+    VerticalLayout {
+        spacing: 14px;
+        ModalHeader { title: "Add custom connector"; subtitle: "Connect any MCP server your " + Brand.agents + " should reach."; }
+        Field { label: "Name"; placeholder: "My tools"; text <=> root.name; autofocus: true; }
+        Field { label: "Server URL"; placeholder: "https://example.com/mcp"; text <=> root.url; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
+            CandyButton {
+                text: "Add"; height: 32px; font-size: 14px;
+                enabled: !S.blank(root.name) && root.url.starts-with("http");
+                clicked => { S.add-connector(root.name, root.url); }
+            }
+        }
+    }
+}
+
+component WhatsNewModal {
+    width: 420px;
+    VerticalLayout {
+        spacing: 14px;
+        ModalHeader { title: "What's new"; subtitle: "The changelog of everything shipping in " + Brand.name + "."; }
+        for entry in [
+            { v: Brand.version, when: "Today", lines: ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"] },
+            { v: "0.9.0", when: "Last week", lines: [Brand.agents + " can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of Ctrl"] },
+        ]: VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: entry.v; font-size: 13px; font-weight: 700; color: Theme.text-primary; }
+                Text { text: entry.when; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+            }
+            for line in entry.lines: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Rectangle {
+                    width: 5px;
+                    Rectangle { y: 7px; height: 5px; border-radius: 2.5px; background: Theme.cursor-blue; }
+                }
+                Text { text: line; font-size: 13px; color: #C9C9CE; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+component FeedbackModal {
+    in property <bool> bug;
+    private property <string> text;
+    private property <bool> sent;
+    width: 420px;
+    VerticalLayout {
+        spacing: 14px;
+        ModalHeader {
+            title: root.bug ? "Report a bug" : "Request a feature";
+            subtitle: root.bug ? "Sends diagnostics along so we can actually fix it." : "Tell us what would make " + Brand.name + " better.";
+        }
+        if root.sent: HorizontalLayout {
+            spacing: 7px;
+            alignment: start;
+            Icon { y: (parent.height - self.height) / 2; glyph: Icons.check-circle-fill; size: 16px; color: Theme.cursor-green; }
+            Text { text: "Thanks! We read every one of these."; font-size: 13.5px; font-weight: 500; color: Theme.cursor-green; }
+        }
+        if root.sent: HorizontalLayout {
+            alignment: end;
+            CandyButton { text: "Close"; height: 32px; font-size: 14px; clicked => { S.modal = Modal.none; } }
+        }
+        if !root.sent: Rectangle {
+            height: 120px;
+            border-radius: 10px;
+            background: Theme.field;
+            clip: true;
+            editor := TextInput {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text <=> root.text;
+                font-size: 13.5px;
+                color: Theme.text-primary;
+                single-line: false;
+                wrap: word-wrap;
+                selection-background-color: #4F86F780;
+                init => { self.focus(); }
+            }
+        }
+        if !root.sent: HorizontalLayout {
+            spacing: 8px;
+            if root.bug: HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+                Icon { y: (parent.height - self.height) / 2; glyph: Icons.paperclip; size: 13px; color: Theme.text-secondary; stroke-width: 1.6px; }
+                Text { text: "Diagnostics attached"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
+            CandyButton {
+                text: "Send"; height: 32px; font-size: 14px;
+                enabled: !S.blank(root.text);
+                clicked => { root.sent = true; }
+            }
+        }
+    }
+}
+
+component ConfirmModal {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm;
+    in property <bool> cancel: true;
+    callback confirmed();
+    width: 360px;
+    VerticalLayout {
+        spacing: 12px;
+        Text { text: root.title; font-size: 17px; font-weight: 700; color: Theme.text-primary; }
+        Text { text: root.message; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+        HorizontalLayout {
+            padding-top: 6px;
+            spacing: 8px;
+            alignment: end;
+            if root.cancel: DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
+            CandyButton { text: root.confirm; height: 32px; font-size: 14px; clicked => { root.confirmed(); } }
+        }
+    }
+}
+
+export component HomeModal {
+    width: 100%;
+    height: 100%;
+    // the card, centred, swallowing clicks so the dimmed backdrop's tap doesn't reach through
+    card := Rectangle {
+        width: content.preferred-width + 44px;
+        height: content.preferred-height + 44px;
+        border-radius: 18px;
+        background: #232325;
+        border-width: 1px;
+        border-color: #ffffff1f;
+        drop-shadow-color: #00000080;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 12px;
+        opacity: root.on ? 1 : 0;
+        transform-scale: root.on ? 1 : 0.94;
+        animate opacity, transform-scale { duration: 300ms; easing: cubic-bezier(0.25, 1.05, 0.4, 1); }
+        TouchArea { }
+        content := VerticalLayout {
+            x: 22px;
+            y: 22px;
+            width: parent.width - 44px;
+            height: parent.height - 44px;
+            if S.modal == Modal.new-buddy: NewBuddyModal { }
+            if S.modal == Modal.edit-character: EditCharacterModal { }
+            if S.modal == Modal.custom-connector: ConnectorModal { }
+            if S.modal == Modal.whats-new: WhatsNewModal { }
+            if S.modal == Modal.feedback: FeedbackModal { bug: false; }
+            if S.modal == Modal.bug: FeedbackModal { bug: true; }
+            if S.modal == Modal.coming-soon: ConfirmModal {
+                title: S.modal-arg;
+                message: "This opens in your browser in the full version.";
+                confirm: "OK";
+                cancel: false;
+                confirmed => { S.modal = Modal.none; }
+            }
+        }
+    }
+    // scale 0.94 + fade in
+    private property <bool> on;
+    init => { self.on = true; }
+}

@@ -12,3 +12,6 @@ bin/
 obj/
 .vs/
 *.user
+
+# Rust (apps/heydecent-windows)
+target/

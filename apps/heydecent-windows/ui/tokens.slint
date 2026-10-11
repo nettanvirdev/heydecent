@@ -1,0 +1,111 @@
+// Design tokens (apps/docs/02-design-tokens.md, design-tokens.json). Dark only, sRGB, sizes in DIPs.
+
+// Product naming. Rust (src/brand.rs) writes these at startup, so the brand changes in one place.
+export global Brand {
+    in-out property <string> name: "HeyDecent";
+    in-out property <string> agent: "Buddy";
+    in-out property <string> agents: "Buddies";
+    in-out property <string> version: "1.0.0 (1)";
+}
+
+export global Theme {
+    // text
+    out property <color> text-primary: #EDEDEF;
+    out property <color> text-secondary: #8E8E96;
+    out property <color> text-tertiary: #5E5E66;
+    out property <color> text-tertiary-13: #7A7A82;   // tertiary at ×1.3, as most hints use it
+    out property <color> text-tertiary-14: #84848C;
+    out property <color> section-label: #76767C;
+    out property <color> destructive: #F0695E;
+    out property <color> link: #5B8DEF;
+
+    // onboarding / tour card
+    out property <color> card-top: #1F2032;
+    out property <color> card-mid: #13151F;
+    out property <color> card-bottom: #0D0F19;
+
+    // graphite surfaces
+    out property <color> notch: #000000;
+    out property <color> sidebar: #1F1F1F;
+    out property <color> content: #1C1C1C;
+    out property <color> group: #2A2A2A;
+    out property <color> divider: #ffffff12;
+    out property <color> sidebar-selected: #3A3A39;
+    out property <color> field: #2A2A2C;
+    out property <color> suggestion-card: #3A3A3C;
+    out property <color> toast: #2B2B2D;
+    out property <color> chip: #26272B;
+    out property <color> user-bubble: #2C2C2F;
+
+    // candy (light periwinkle gloss)
+    out property <color> candy0: #EFF4FD;
+    out property <color> candy1: #CCE2FE;
+    out property <color> candy2: #AFD3FF;
+    out property <color> candy3: #9ECAEE;
+    out property <color> candy-border: #2A2C9C;
+
+    // brand & cursor
+    out property <color> cursor-blue: #5894F8;
+    out property <color> cursor-red: #F17266;
+    out property <color> cursor-yellow: #D6B04C;
+    out property <color> cursor-green: #6DC797;
+    out property <color> hero-blue: #2E6AF3;
+    out property <color> bubble-blue: #4F86F7;
+    out property <color> intro-caption: #3D6FF2;
+    out property <color> unread-dot: #3D8BF7;
+    out property <color> meter-blue: #4A7AF5;
+    out property <color> meter-idle: #34353F;
+    out property <color> toggle-off: #48484C;
+    out property <color> done-dot: #F0B08A;
+
+    // peach
+    out property <color> peach-top: #FDF0E3;
+    out property <color> peach-bottom: #F5C9A2;
+    out property <color> peach-border: #8C6A4E;
+    out property <color> peach-text: #24170C;
+
+    // notch voice states
+    out property <color> listening: #5FD3B0;
+    out property <color> listening-bars: #A8F2D8;
+    out property <color> thinking: #C83CD8;
+    out property <color> thinking-dots: #FF9BD6;
+    out property <color> speaking: #F28A3C;
+    out property <color> speaking-bars: #F5B879;
+
+    // type: Segoe UI is SF Pro's closest Windows sibling; Cascadia Mono stands in for SF Mono
+    out property <string> font: "Segoe UI";
+    out property <string> mono: "Cascadia Mono";
+}
+
+// Cloud character palettes: light, body, shade, glow.
+export struct Palette {
+    light: color,
+    body: color,
+    shade: color,
+    glow: color,
+}
+
+export global Palettes {
+    // 0 blue, 1 pink, 2 peach, 3 green, 4 coral (the order of CloudPalette.allCases)
+    out property <[Palette]> all: [
+        { light: #C4E8F3, body: #95CBEB, shade: #7DB8E3, glow: #8FD3FF },
+        { light: #F7CFDB, body: #EBA4B9, shade: #DE8BA4, glow: #FFB3CB },
+        { light: #FBE1CC, body: #F0BE9C, shade: #E6A784, glow: #FFC9A3 },
+        { light: #D3F0D1, body: #9FD6A0, shade: #86C68C, glow: #A9F0B4 },
+        { light: #F9C6BC, body: #EE9C92, shade: #E2857B, glow: #FFAD9F },
+    ];
+    out property <[color]> cursor: [#F17266, #5894F8, #D6B04C, #6DC797];   // red, blue, yellow, green
+
+    public pure function get(index: int) -> Palette {
+        return self.all[Math.max(0, Math.min(4, index))];
+    }
+}
+
+// SwiftUI springs approximated as curves: the overshoot comes from the bezier's second control point.
+// `spring(response, damping)` → duration ≈ response × 1.25. Values with damping ≥ 0.85 barely overshoot.
+export global Motion {
+    out property <easing> spring: cubic-bezier(0.25, 1.12, 0.4, 1);        // ζ ≈ 0.8
+    out property <easing> bouncy: cubic-bezier(0.3, 1.35, 0.45, 1);        // ζ ≈ 0.7
+    out property <easing> smooth: cubic-bezier(0.22, 1.02, 0.36, 1);       // ζ ≈ 0.85
+    out property <easing> settle: cubic-bezier(0.25, 0.8, 0.25, 1);        // the notch's collapse curve
+}

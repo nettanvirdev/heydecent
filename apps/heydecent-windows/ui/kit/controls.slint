@@ -1,0 +1,386 @@
+// Inputs, meters, badges and settings scaffolding (03-components.md; macOS Design/Components.swift).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyCapsule } from "buttons.slint";
+
+// 48 × 26 candy toggle with a black knob when on.
+export component CandyToggle {
+    in-out property <bool> on;
+    callback toggled(bool);
+    width: 48px;
+    height: 26px;
+    accessible-role: switch;
+    accessible-checked: root.on;
+    accessible-action-default => { root.on = !root.on; root.toggled(root.on); }
+
+    if root.on: CandyCapsule { outer-ring: false; }
+    if !root.on: Rectangle {
+        border-radius: self.height / 2;
+        background: Theme.toggle-off;
+        border-width: 1px;
+        border-color: #ffffff0f;
+    }
+    knob := Rectangle {
+        width: 20px;
+        height: 20px;
+        y: 3px;
+        x: root.on ? parent.width - 23px : 3px;
+        animate x { duration: 280ms; easing: cubic-bezier(0.3, 1.25, 0.45, 1); }
+        border-radius: 10px;
+        background: root.on ? @radial-gradient(circle, #2A2A2A 0%, #000000 100%) : @linear-gradient(180deg, #F2F2F2 0%, #C9C9CB 100%);
+        drop-shadow-color: #0000004d;
+        drop-shadow-blur: 1.5px;
+        drop-shadow-offset-y: 1px;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.on = !root.on; root.toggled(root.on); }
+    }
+}
+
+// Square key cap; lights up blue while the key is held.
+export component KeyCap {
+    in property <string> symbol;
+    in property <string> label;
+    in property <bool> pressed;
+    in property <length> size: 84px;
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: root.size * 0.13;
+        background: @linear-gradient(180deg, #2B2B30 0%, #1D1D21 100%);
+        border-width: root.pressed ? 1.5px : 1px;
+        border-color: root.pressed ? Theme.cursor-blue : #ffffff12;
+        drop-shadow-color: root.pressed ? Theme.cursor-blue.with-alpha(0.55) : #00000073;
+        drop-shadow-blur: root.pressed ? 10px : 6px;
+        drop-shadow-offset-y: root.pressed ? 0 : 3px;
+        animate border-color, drop-shadow-color { duration: 120ms; easing: ease-out; }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: root.size * 0.08;
+        Text {
+            text: root.symbol;
+            // a word ("Ctrl") reads at the size the Mac's single glyph does
+            font-size: root.symbol.character-count > 1 ? root.size * 0.24 : root.size * 0.30;
+            font-weight: 600;
+            color: root.pressed ? #7FA6FF : Theme.text-primary;
+            horizontal-alignment: center;
+            animate color { duration: 120ms; }
+        }
+        Text {
+            text: root.label;
+            font-size: Math.max(8px, root.size * 0.13);
+            font-weight: 500;
+            color: root.pressed ? #9DB8FF : Theme.text-secondary;
+            horizontal-alignment: center;
+            animate color { duration: 120ms; }
+        }
+    }
+}
+
+// Inline key label ("Ctrl", "Alt") in settings rows and the shortcuts popover.
+export component ShortcutKeyLabel {
+    in property <string> text;
+    height: 22px;
+    horizontal-stretch: 0;
+    Rectangle { border-radius: 5px; background: #3A3A3C; }
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: root.text;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Tour progress: dots, the current one a pill.
+export component ProgressDots {
+    in property <int> count: 7;
+    in property <int> current;
+    height: 6px;
+    width: (root.count - 1) * (6px + 8px) + 22px;
+    for i in root.count: Rectangle {
+        x: i <= root.current ? i * 14px : (i - 1) * 14px + 22px + 8px;
+        width: i == root.current ? 22px : 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: i == root.current ? Theme.candy2 : i < root.current ? #9DB6F5 : #3A3B46;
+        border-width: 1px;
+        border-color: i == root.current ? Theme.candy-border.with-alpha(0.9) : transparent;
+        animate x, width, background { duration: 400ms; easing: cubic-bezier(0.25, 1.1, 0.4, 1); }
+    }
+}
+
+export component SegmentedProgress {
+    in property <int> count: 3;
+    in property <int> filled;
+    width: root.count * 30px + (root.count - 1) * 7px;
+    height: 5px;
+    for i in root.count: Rectangle {
+        x: i * 37px;
+        width: 30px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: i < root.filled ? #7D9DF2 : #505055;
+        animate background { duration: 300ms; easing: ease-in-out; }
+    }
+}
+
+// Microphone level meter: centre bars light first.
+export component MicMeter {
+    in property <float> level;
+    in property <int> bars: 14;
+    in property <length> bar-width: 9px;
+    in property <length> spacing: 7px;
+    in property <length> idle-height: 26px;
+    in property <length> peak: 52px;
+    width: root.bars * root.bar-width + (root.bars - 1) * root.spacing;
+    height: root.peak;
+    for i in root.bars: Rectangle {
+        property <float> center: (root.bars - 1) / 2;
+        property <float> distance: Math.abs(i - self.center) / self.center;
+        property <bool> lit: root.level > self.distance * 0.95;
+        x: i * (root.bar-width + root.spacing);
+        width: root.bar-width;
+        height: root.idle-height + (root.peak - root.idle-height) * (self.lit ? (1 - self.distance * 0.6) * root.level : 0);
+        y: (root.height - self.height) / 2;
+        border-radius: root.bar-width / 2;
+        background: self.lit ? Theme.meter-blue : Theme.meter-idle;
+        animate height { duration: 90ms; easing: ease-out; }
+    }
+}
+
+// Small animated bars (notch wings, "is speaking…" buttons).
+export component BarsGlyph {
+    in property <[float]> levels;
+    in property <color> color;
+    in property <length> bar-width: 2.5px;
+    in property <length> spacing: 2px;
+    in property <length> peak: 13px;
+    width: root.levels.length * (root.bar-width + root.spacing) - root.spacing;
+    height: root.peak;
+    for v[i] in root.levels: Rectangle {
+        x: i * (root.bar-width + root.spacing);
+        width: root.bar-width;
+        height: Math.max(root.bar-width, root.peak * v);
+        y: (root.height - self.height) / 2;
+        border-radius: root.bar-width / 2;
+        background: root.color;
+        animate height { duration: 100ms; easing: ease-out; }
+    }
+}
+
+// Three dots pulsing in turn (Thinking).
+export component ThinkingDots {
+    in property <color> color;
+    in property <length> dot: 4.5px;
+    private property <float> t: animation-tick() / 1s;
+    width: 3 * root.dot + 2 * root.dot * 0.8;
+    height: root.dot + 2px;
+    for i in 3: Rectangle {
+        property <float> phase: (Math.sin((root.t * 6 - i * 0.9) * 1rad) + 1) / 2;
+        x: i * root.dot * 1.8;
+        y: 1.5px - 1.5px * self.phase;
+        width: root.dot;
+        height: root.dot;
+        border-radius: root.dot / 2;
+        background: root.color;
+        opacity: 0.35 + 0.65 * self.phase;
+    }
+}
+
+export component CheckBadge {
+    in property <length> size: 22px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        border-radius: root.size / 2;
+        background: @linear-gradient(180deg, Theme.candy0 0%, Theme.candy2 100%);
+        border-width: 1px;
+        border-color: Theme.candy-border;
+    }
+    Icon {
+        glyph: Icons.checkmark;
+        size: root.size * 0.62;
+        color: black;
+        stroke-width: root.size * 0.11;
+    }
+}
+
+// Tile behind style cards, voices, cursor colors, languages, plans.
+export component SelectionTile {
+    width: 100%;
+    height: 100%;
+    in property <bool> selected;
+    in property <length> radius: 14px;
+    Rectangle {
+        border-radius: root.radius;
+        background: @linear-gradient(180deg, #26262C 0%, #1A1A1F 100%);
+        border-width: root.selected ? 2px : 1px;
+        border-color: root.selected ? #C4D6FB : #ffffff14;
+        drop-shadow-color: root.selected ? #9DB8FF40 : transparent;
+        drop-shadow-blur: 8px;
+    }
+    if root.selected: Rectangle {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        border-radius: root.radius - 2px;
+        border-width: 1px;
+        border-color: Theme.candy-border.with-alpha(0.8);
+    }
+    @children
+}
+
+export component SectionLabel {
+    in property <string> text;
+    in property <length> top;
+    horizontal-stretch: 1;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-top: root.top;
+        Text {
+            text: root.text.to-uppercase();
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 1.3px;
+            color: Theme.section-label;
+        }
+    }
+}
+
+export component GroupBackground inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.group;
+}
+
+// A settings group: rows stacked, separated by `Divider`s.
+export component SettingsGroup inherits GroupBackground {
+    VerticalLayout {
+        @children
+    }
+}
+
+export component Divider {
+    in property <length> inset: 14px;
+    height: 1px;
+    Rectangle {
+        x: root.inset;
+        width: parent.width - 2 * root.inset;
+        background: #ffffff12;
+    }
+}
+
+// Title + optional subtitle on the left, a control (children) on the right.
+export component SettingsRow {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <color> title-color: Theme.text-primary;
+    in property <bool> clickable;
+    callback clicked();
+    min-height: 56px;
+
+    if root.clickable: TouchArea {
+        accessible-role: button;
+        accessible-label: root.title;
+        accessible-action-default => { root.clicked(); }
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: root.title-color;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 11.5px;
+                color: Theme.text-tertiary-13;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            horizontal-stretch: 0;
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+        }
+    }
+}
+
+export component LinkArrow {
+    Icon { glyph: Icons.arrow-up-right; size: 13px; color: Theme.text-tertiary; stroke-width: 2px; }
+    width: 13px;
+    height: 13px;
+}
+
+export component PageHeader {
+    in property <string> title;
+    in property <string> subtitle;
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: root.title; font-size: 20px; font-weight: 700; color: Theme.text-primary; }
+        Text { text: root.subtitle; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+    }
+}
+
+// Dark rounded search field.
+export component SearchField {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <length> radius: 8px;
+    callback edited(string);
+    height: 30px;
+    Rectangle { border-radius: root.radius; background: Theme.field; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: Icons.magnifier;
+            size: 14px;
+            color: Theme.text-secondary;
+            stroke-width: 1.8px;
+        }
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            if input.text == "": Text {
+                x: 0;
+                text: root.placeholder;
+                font-size: 13px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                text <=> root.text;
+                font-size: 13px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: #4F86F780;
+                edited => { root.edited(self.text); }
+            }
+        }
+    }
+}

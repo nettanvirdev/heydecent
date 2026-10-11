@@ -1,0 +1,119 @@
+// Double-tap Ctrl: a text box drops out of the notch (04-screens.md § E2; macOS TextModeView.swift).
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyToggle } from "../kit/controls.slint";
+import { S } from "../state.slint";
+
+export component TextMode {
+    width: 100%;
+    height: 100%;
+    public function focus-input() {
+        input.focus();
+    }
+
+    VerticalLayout {
+        alignment: start;
+        // speak-replies toggle and close, in the notch row
+        HorizontalLayout {
+            height: Math.max(S.hw-h - 4px, 26px);
+            padding-right: 16px;
+            spacing: 10px;
+            alignment: end;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                glyph: S.voice-replies ? { s: Icons.speaker.s, f: Icons.speaker-body-fill.f } : { s: Icons.speaker.s + " " + Icons.speaker-body.s };
+                size: 14px;
+                color: Theme.text-secondary;
+                stroke-width: 1.6px;
+            }
+            Rectangle {
+                width: 30px;
+                CandyToggle {
+                    transform-scale: 0.62;
+                    on: S.voice-replies;
+                    toggled(v) => { S.voice-replies = v; }
+                }
+            }
+            Rectangle {
+                width: 1px;
+                Rectangle { height: 14px; background: #ffffff26; }
+            }
+            Rectangle {
+                width: 20px;
+                Rectangle {
+                    height: 20px;
+                    border-radius: 10px;
+                    background: close-touch.has-hover ? #3A3A3D : #2C2C2E;
+                    Icon { glyph: Icons.xmark; size: 11px; color: Theme.text-primary; stroke-width: 2.2px; }
+                    close-touch := TouchArea { mouse-cursor: pointer; clicked => { S.text-close(); } }
+                }
+            }
+        }
+        // the input
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            Rectangle {
+                height: 40px;
+                border-radius: 14px;
+                background: #1C1C1E;
+                border-width: 1px;
+                border-color: #ffffff21;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 7px;
+                    spacing: 10px;
+                    Rectangle {
+                        clip: true;
+                        horizontal-stretch: 1;
+                        if S.text-input == "": Text {
+                            x: 0;
+                            text: "ask " + Brand.name + "...";
+                            font-size: 14px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        input := TextInput {
+                            text <=> S.text-input;
+                            font-size: 14px;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                            single-line: true;
+                            selection-background-color: #4F86F780;
+                            accepted => { S.text-submit(); }
+                            key-pressed(event) => {
+                                if event.text == Key.Escape {
+                                    S.text-close();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 18px;
+                        accessible-role: button;
+                        accessible-label: "Attach a file";
+                        Icon { glyph: Icons.paperclip; size: 16px; color: clip-touch.has-hover ? Theme.text-primary : Theme.text-secondary; stroke-width: 1.7px; }
+                        clip-touch := TouchArea { mouse-cursor: pointer; clicked => { S.attach-file(); input.focus(); } }
+                    }
+                    Rectangle {
+                        width: 26px;
+                        Rectangle {
+                            height: 26px;
+                            border-radius: 13px;
+                            background: S.text-input == "" ? #8D9AB3 : @linear-gradient(180deg, Theme.candy0 0%, Theme.candy2 100%);
+                            Icon { glyph: Icons.arrow-up; size: 14px; color: #1B2233; stroke-width: 2.4px; }
+                            TouchArea {
+                                enabled: S.text-input != "";
+                                mouse-cursor: pointer;
+                                clicked => { S.text-submit(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

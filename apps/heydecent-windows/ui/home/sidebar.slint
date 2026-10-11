@@ -1,0 +1,219 @@
+// Home's Buddy sidebar (04-screens.md § G1; macOS HomeContainer.HomeSidebar).
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton, CandyCapsule, DarkCapsule, IconButton } from "../kit/buttons.slint";
+import { SearchField } from "../kit/controls.slint";
+import { AgentAvatar, BrandLogo } from "../kit/art.slint";
+import { S, Agent, Modal } from "../state.slint";
+
+component SidebarRow {
+    in property <Agent> agent;
+    in property <bool> selected;
+    in property <bool> divider;
+    height: 57px;
+    accessible-role: button;
+    accessible-label: root.agent.name;
+    accessible-action-default => { S.select-agent(root.agent.id); }
+
+    if root.selected: Rectangle {
+        border-radius: 14px;
+        background: @linear-gradient(180deg, Theme.candy0 0%, Theme.candy1 50%, Theme.candy2 100%);
+        border-width: 1px;
+        border-color: Theme.candy-border;
+        Rectangle {
+            x: 18px; y: 2px;
+            width: parent.width - 36px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: #ffffffd9;
+        }
+    }
+    if !root.selected: Rectangle {
+        border-radius: 14px;
+        background: touch.has-hover ? #ffffff0d : transparent;
+    }
+    if root.agent.unread: Rectangle {
+        x: 4px;
+        width: 8px; height: 8px;
+        border-radius: 4px;
+        background: Theme.unread-dot;
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 12px;
+        spacing: 12px;
+        AgentAvatar {
+            y: (parent.height - self.height) / 2;
+            size: 39px;
+            palette: root.agent.palette;
+            background: root.agent.background;
+            suggestions: root.agent.suggestions;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.agent.name;
+                    font-size: 14.5px;
+                    font-weight: 600;
+                    color: root.selected ? black : Theme.text-primary;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                    min-width: Math.min(self.preferred-width, 60px);
+                }
+                if root.agent.badge > 0: Rectangle {
+                    width: badge.preferred-width + 12px;
+                    height: 17px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8.5px;
+                    background: root.selected ? #0000001f : #3A3A3C;
+                    badge := Text { text: root.agent.badge; font-size: 11px; font-weight: 700; color: root.selected ? black : Theme.text-primary; }
+                }
+                Rectangle { horizontal-stretch: 1; min-width: 2px; }
+                if root.agent.time != "": Text {
+                    text: root.agent.time;
+                    font-size: 12.5px;
+                    color: root.selected ? #00000099 : Theme.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+            }
+            Text {
+                text: root.agent.summary;
+                font-size: 13px;
+                color: root.selected ? #0000009e : Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+    if root.divider: Rectangle {
+        x: 70px;
+        y: parent.height - 1px;
+        width: parent.width - 70px - 14px;
+        height: 1px;
+        background: #ffffff14;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.select-agent(root.agent.id); } }
+}
+
+export component HomeSidebar inherits Rectangle {
+    width: 257px;
+    background: Theme.sidebar;
+    // the ⓘ button's centre, for the shortcuts popover above it
+    out property <length> info-x: self.width - 18px - 28px - 8px - 14px;
+
+    VerticalLayout {
+        // logo
+        HorizontalLayout {
+            padding-top: 24px;
+            padding-left: 26px;
+            padding-right: 20px;
+            height: 24px + 30px;
+            BrandLogo { y: (parent.height - self.height) / 2; size: 20px; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        // sidebar toggle, search, new Buddy
+        HorizontalLayout {
+            padding-top: 18px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 8px;
+            height: 18px + 30px;
+            IconButton {
+                icon: Icons.sidebar-left; size: 15px; frame: 30px; tooltip: "Hide sidebar";
+                clicked => { S.sidebar-collapsed = true; }
+            }
+            SearchField {
+                horizontal-stretch: 1;
+                placeholder: "Search";
+                text <=> S.home-search;
+                edited => { S.setting-changed("home-search"); }
+            }
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: plus.has-hover ? #333336 : Theme.field;
+                accessible-role: button;
+                accessible-label: "New " + Brand.agent;
+                Icon { glyph: Icons.plus; size: 16px; color: Theme.text-primary; stroke-width: 2px; }
+                plus := TouchArea { mouse-cursor: pointer; clicked => { S.modal = Modal.new-buddy; } }
+            }
+        }
+        // the Buddies
+        Rectangle {
+            vertical-stretch: 1;
+            flick := Flickable {
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    padding-top: 10px;
+                    alignment: start;
+                    for agent[i] in S.visible-agents: SidebarRow {
+                        agent: agent;
+                        selected: !S.route-settings && S.selected-id == agent.id;
+                        divider: i < S.visible-agents.length - 1 && S.selected-id != agent.id
+                            && S.selected-id != S.visible-agents[i + 1].id;
+                    }
+                    if S.visible-agents.length == 0: Text {
+                        text: "No " + Brand.agents + " match “" + S.home-search + "”";
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        horizontal-alignment: center;
+                        height: 50px;
+                        vertical-alignment: bottom;
+                    }
+                }
+            }
+            // the list fades out over its last tenth
+            Rectangle {
+                y: parent.height * 0.9;
+                height: parent.height * 0.1;
+                background: @linear-gradient(180deg, #1F1F1F00 0%, #1F1F1F 100%);
+            }
+        }
+        Rectangle { height: 6px; }
+        Rectangle {
+            height: 1px;
+            Rectangle { x: 25px; width: parent.width - 50px; background: #ffffff14; }
+        }
+        // Apps, then shortcuts and settings (no account on Windows)
+        HorizontalLayout {
+            height: 62px;
+            padding-left: 22px;
+            padding-right: 18px;
+            spacing: 10px;
+            DarkCapsule {
+                y: (parent.height - self.height) / 2;
+                text: "Apps"; icon: Icons.grid; icon-size: 13px; trailing-icon: Icons.plus;
+                height: 31px; font-size: 13px; padding-x: 11px; fg: Theme.text-secondary; fill: #2A2A2C;
+                clicked => { S.open-settings(7); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.info-circle; size: 16px; frame: 28px; color: Theme.text-primary; tooltip: "Shortcuts";
+                clicked => { S.shortcuts-popover = !S.shortcuts-popover; }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.gear-fill; size: 16px; frame: 28px; color: Theme.text-primary; tooltip: "Settings";
+                clicked => { S.open-settings(0); }
+            }
+        }
+    }
+
+    // keep the selected Buddy in view (centred), like the macOS ScrollViewReader
+    private property <int> selected: S.selected-index;
+    changed selected => { root.center-selected(); }
+    init => { root.center-selected(); }
+    public function center-selected() {
+        flick.content-y = Math.min(0px, Math.max(flick.height - list.preferred-height,
+            -(10px + S.selected-index * 57px + 28px - flick.height / 2)));
+    }
+}

@@ -1,0 +1,117 @@
+// HeyDecent for Windows: two windows.
+//  • ScreenWindow — one transparent, always-on-top window over the whole primary monitor. It holds the
+//    notch (and Home growing out of it), the top-right Buddy stack and toast, the intro card, and the
+//    companion cursor with its drawings. Rust lets clicks through everywhere except what's interactive.
+//  • SetupWindow — the frosted (acrylic) card for the welcome flow and the tour, made only while needed.
+
+import { Theme, Brand, Palettes } from "tokens.slint";
+import { S, Phase, NotchMode, Modal } from "state.slint";
+import { Notch } from "notch/notch.slint";
+import { TopRight } from "topright.slint";
+import { Overlay } from "overlay.slint";
+import { StepPane, WelcomeStep, SourceStep, StyleStep, HelloStep } from "onboarding/steps.slint";
+import { Tour } from "onboarding/tour.slint";
+
+export { S, Brand, Theme }
+
+export component ScreenWindow inherits Window {
+    title: Brand.name;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+
+    out property <length> stack-height: top-right.stack-height;
+    out property <length> toast-height: top-right.toast-height;
+
+    public function focus-text() { notch.focus-text(); }
+    public function focus-home() { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if S.modal != Modal.none {
+                    S.modal = Modal.none;
+                } else if S.notch-mode == NotchMode.home {
+                    S.close-home();
+                } else if S.notch-mode == NotchMode.text-mode {
+                    S.text-close();
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+    notch := Notch {
+        x: (root.width - self.width) / 2;
+        y: 0;
+    }
+    top-right := TopRight {
+        x: root.width - self.width;
+        y: 0;
+    }
+    Overlay {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        screen-w: root.width;
+        screen-h: root.height;
+    }
+}
+
+export component SetupWindow inherits Window {
+    title: Brand.name;
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+    in property <bool> acrylic: true;
+    // the card is drawn at its own size and scaled with the window while it flies into the notch
+    private property <float> scale: 1 - 0.88 * S.fly;
+
+    card := Rectangle {
+        width: S.card-w;
+        height: S.card-h;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        transform-scale: root.scale;
+        opacity: 1 - S.fly;
+
+        // navy tint over the acrylic, and the hairline rim. macOS lays 50/58/66 % over the already dark
+        // .hudWindow material; Windows' dark acrylic is a lighter grey, so the tint goes deeper to land
+        // on the same navy (opaque when there is no acrylic to show through)
+        Rectangle {
+            border-radius: 8px;
+            background: @linear-gradient(135deg,
+                Theme.card-top.with-alpha(root.acrylic ? 0.80 : 1) 0%,
+                Theme.card-mid.with-alpha(root.acrylic ? 0.86 : 1) 45%,
+                Theme.card-bottom.with-alpha(root.acrylic ? 0.90 : 1) 100%);
+        }
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: @linear-gradient(135deg, #ffffff4d 0%, #ffffff1a 50%, #ffffff2e 100%);
+        }
+        // drag the card by its background
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    S.drag-onboarding();
+                }
+            }
+        }
+        Rectangle {
+            clip: true;
+            border-radius: 8px;
+            if S.phase == Phase.tour: Tour { }
+            if S.phase != Phase.tour: Rectangle {
+                StepPane { shown: S.onboarding-step == 0; WelcomeStep { } }
+                StepPane { shown: S.onboarding-step == 1; SourceStep { } }
+                StepPane { shown: S.onboarding-step == 2; StyleStep { } }
+                StepPane { shown: S.onboarding-step == 3; HelloStep { } }
+            }
+        }
+    }
+}

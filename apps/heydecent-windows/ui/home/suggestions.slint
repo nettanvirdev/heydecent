@@ -1,0 +1,167 @@
+// "Suggested for you" (04-screens.md § G2; macOS SuggestionsView.swift).
+
+import { Theme, Motion } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { CandyButton, CandyCapsule } from "../kit/buttons.slint";
+import { CloudMascot } from "../kit/art.slint";
+import { S, Suggestion } from "../state.slint";
+
+component PagerButton {
+    in property <Glyph> icon;
+    in property <bool> enabled;
+    callback clicked();
+    width: 30px;
+    height: 23px;
+    accessible-role: button;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    if root.enabled: CandyCapsule { tint: 2; outer-ring: false; pressed: touch.pressed; }
+    if !root.enabled: Rectangle { border-radius: self.height / 2; background: #8B9099; }
+    Icon { glyph: root.icon; size: 13px; color: root.enabled ? black : #4A4F59; stroke-width: 2.6px; }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+
+export component SuggestionsView {
+    width: 100%;
+    height: 100%;
+    private property <int> i: S.suggestion-index;
+    private property <Suggestion> s: S.suggestions.length > 0 ? S.suggestions[self.i] : { };
+    private property <bool> accepted: S.accepted[self.i];
+    private property <int> n: S.suggestions.length;
+    // a new idea slides in from the right
+    private property <bool> snap;
+    private property <length> slide;
+    private property <float> fade: 1;
+    animate slide, fade { duration: root.snap ? 0ms : 380ms; easing: Motion.smooth; }
+    changed i => {
+        self.snap = true;
+        self.slide = 40px;
+        self.fade = 0;
+        kick.running = true;
+    }
+    kick := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.snap = false;
+            root.slide = 0;
+            root.fade = 1;
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 44px;
+        padding-right: 44px;
+        alignment: start;
+        VerticalLayout {
+            padding-top: 22px;
+            spacing: 3px;
+            Text { text: "Suggested for you"; font-size: 18px; font-weight: 700; color: Theme.text-primary; }
+            Text { text: root.n + " ideas, ready when you are. Last checked 7:34 AM."; font-size: 13.5px; color: Theme.text-secondary; }
+        }
+        HorizontalLayout {
+            padding-top: 22px;
+            padding-left: 8px;
+            spacing: 10px;
+            alignment: start;
+            PagerButton { icon: Icons.chevron-left; enabled: root.i > 0; clicked => { S.suggestion-step(-1); } }
+            Text { text: (root.i + 1) + " of " + root.n; font-size: 13.5px; color: Theme.text-secondary; vertical-alignment: center; }
+            PagerButton { icon: Icons.chevron-right; enabled: root.i < root.n - 1; clicked => { S.suggestion-step(1); } }
+        }
+    }
+
+    // bottom-anchored block: the card with its cloud, the question and the answers
+    VerticalLayout {
+        y: parent.height - self.preferred-height;
+        height: self.preferred-height;
+        padding-left: 44px;
+        padding-right: 44px;
+        padding-bottom: 64px;
+        Rectangle {
+            height: card-body.preferred-height + 58px;
+          Rectangle {
+            x: root.slide;
+            opacity: root.fade;
+            card := Rectangle {
+                y: 58px;
+                height: card-body.preferred-height;
+                border-radius: 20px;
+                background: Theme.suggestion-card;
+                border-width: 1px;
+                border-color: #ffffff1f;
+                card-body := VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 12px;
+                    padding-bottom: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Text { text: root.s.agent-name; font-size: 14px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            height: 22px;
+                            width: pill.preferred-width + 18px;
+                            border-radius: 11px;
+                            background: #2C2C2E;
+                            pill := HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 5px;
+                                Rectangle {
+                                    width: 13px;
+                                    Rectangle {
+                                        width: 13px; height: 13px; border-radius: 6.5px;
+                                        background: root.s.source == "Notes" ? #F2C94C : #1C7CF2;
+                                        Icon { glyph: root.s.source == "Notes" ? Icons.text-align-left : Icons.safari; size: 13px; color: white; stroke-width: 1.2px; }
+                                    }
+                                }
+                                Text { text: root.s.source; font-size: 12.5px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                    Text { text: root.s.title; font-size: 16px; font-weight: 600; color: Theme.text-primary; wrap: word-wrap; }
+                    Text { text: root.s.body; font-size: 13.5px; color: #C9C9CE; wrap: word-wrap; }
+                }
+            }
+            CloudMascot {
+                x: 10px;
+                y: 0;
+                size: 100px;
+                palette: root.s.palette;
+                paws: true;
+                bob: true;
+                seed: root.i * 0.31;
+            }
+          }
+        }
+        Text {
+            height: 18px + 18px;
+            vertical-alignment: bottom;
+            text: root.accepted ? "On it. I'll ping you when it's ready." : "Want me to do it?";
+            font-size: 14px;
+            color: Theme.text-secondary;
+        }
+        HorizontalLayout {
+            padding-top: 12px;
+            spacing: 8px;
+            alignment: start;
+            CandyButton {
+                text: "No"; icon: Icons.xmark; icon-size: 13px; tint: 2;
+                height: 31px; font-size: 14px; padding-x: 15px;
+                clicked => { S.respond-suggestion(false); }
+            }
+            CandyButton {
+                text: "Adjust"; icon: Icons.sliders; icon-size: 14px; tint: 2;
+                height: 31px; font-size: 14px; padding-x: 15px;
+                clicked => { S.adjust-suggestion(); }
+            }
+            CandyButton {
+                text: root.accepted ? "Started" : "Yes, do it"; icon: Icons.checkmark; icon-size: 13px;
+                height: 31px; font-size: 14px; padding-x: 15px;
+                enabled: !root.accepted;
+                clicked => { S.respond-suggestion(true); }
+            }
+        }
+    }
+}

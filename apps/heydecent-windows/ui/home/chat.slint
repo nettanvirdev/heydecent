@@ -1,0 +1,469 @@
+// A Buddy's page: chat column, document preview, profile panel (04-screens.md § G3–G5;
+// macOS AgentDetailView.swift, ArtifactViews.swift).
+
+import { Theme, Brand, Motion } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { CandyButton, CandyCapsule, DarkCapsule, WhitePill, IconButton, EmbossedText } from "../kit/buttons.slint";
+import { SectionLabel, GroupBackground, BarsGlyph } from "../kit/controls.slint";
+import { AgentAvatar, BrandLogo, CloudMascot } from "../kit/art.slint";
+import { ArtifactCard, ArtifactThumbnail, ArtifactData, ArtifactKinds, BriefPage, NotesPage } from "../kit/artifacts.slint";
+import { S, Agent, Message, Modal, Voice } from "../state.slint";
+
+// A tiny indeterminate spinner (ProgressView .mini).
+component Spinner {
+    in property <length> size: 11px;
+    private property <angle> turn: Math.mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+    width: root.size;
+    height: root.size;
+    Path {
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M6 1 A5 5 0 1 1 1.24 7.55";
+        fill: transparent;
+        stroke: Theme.text-secondary;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        transform-rotation: root.turn;
+    }
+}
+
+component MessageView inherits VerticalLayout {
+    in property <Message> message;
+
+    // user: right-aligned dark bubble
+    if root.message.role == 0: HorizontalLayout {
+        alignment: end;
+        padding-left: 80px;
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.user-bubble;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                Text {
+                    text: root.message.text;
+                    font-size: 14px;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    // activity: a tick (or a spinner while it's still going) and a quiet line
+    if root.message.role == 2: HorizontalLayout {
+        spacing: 7px;
+        alignment: start;
+        if root.message.text.ends-with("…"): Spinner { y: (parent.height - self.height) / 2; }
+        if !root.message.text.ends-with("…"): Icon { y: (parent.height - self.height) / 2; glyph: Icons.check-circle-fill; size: 13px; color: Theme.text-tertiary; }
+        Text { text: root.message.text; font-size: 12.5px; color: Theme.text-secondary; vertical-alignment: center; }
+    }
+    // agent
+    if root.message.role == 1: VerticalLayout {
+        spacing: 8px;
+        alignment: start;
+        if root.message.has-artifact: Text {
+            text: "Open " + root.message.artifact.file-name;
+            font-size: 14.5px;
+            wrap: word-wrap;
+            color: link-touch.has-hover ? #7EA6F4 : Theme.link;
+            link-touch := TouchArea { mouse-cursor: pointer; clicked => { S.open-preview(root.message.artifact); } }
+        }
+        if root.message.has-artifact && root.message.meta != "": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text { text: root.message.meta; font-size: 13px; color: Theme.text-secondary; vertical-alignment: center; }
+            Rectangle {
+                width: 14px;
+                accessible-role: button;
+                accessible-label: "Copy message";
+                Icon { glyph: Icons.copy; size: 14px; color: copy-touch.has-hover ? Theme.text-primary : Theme.text-secondary; stroke-width: 1.5px; }
+                copy-touch := TouchArea { mouse-cursor: pointer; clicked => { S.copy-message(root.message.text); } }
+            }
+        }
+        Text { text: root.message.text; font-size: 14px; color: Theme.text-primary; wrap: word-wrap; }
+        if root.message.has-artifact: HorizontalLayout {
+            padding-top: 4px;
+            padding-left: 4px;
+            alignment: start;
+            ArtifactCard { artifact: root.message.artifact; clicked => { S.open-preview(root.message.artifact); } }
+        }
+    }
+}
+
+// Wrapping row of dark chips: on one line when they fit, else one per line (lists here are 1–2 long).
+component FlowChips {
+    in property <[string]> items;
+    in property <string> agent-id;
+    private property <bool> fits: row.preferred-width <= root.width;
+    height: root.fits ? 28px : root.items.length * 36px - 8px;
+    row := HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: self.preferred-width;
+        height: 28px;
+        spacing: 8px;
+        visible: root.fits;
+        for item in root.items: DarkCapsule {
+            text: item; height: 28px; font-size: 13px; padding-x: 12px; fill: #262628;
+            clicked => { S.send-chat(root.agent-id, item); }
+        }
+    }
+    if !root.fits: VerticalLayout {
+        spacing: 8px;
+        for item in root.items: HorizontalLayout {
+            alignment: start;
+            DarkCapsule {
+                text: item; height: 28px; font-size: 13px; padding-x: 12px; fill: #262628; truncate: true;
+                max-width: root.width;
+                clicked => { S.send-chat(root.agent-id, item); }
+            }
+        }
+    }
+}
+
+// Press and hold: talk to this Buddy (mirrors holding Ctrl + Alt).
+component HoldToTalk {
+    in property <string> title;
+    in property <string> agent-id;
+    height: 40px;
+    transform-scale: touch.pressed ? 0.98 : 1;
+    animate transform-scale { duration: 200ms; easing: Motion.spring; }
+    CandyCapsule { pressed: touch.pressed; }
+    HorizontalLayout {
+        padding-left: 64px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        Icon { y: (parent.height - self.height) / 2; glyph: Icons.mic-fill; size: 15px; color: black; stroke-width: 1.8px; }
+        EmbossedText { text: root.title; font-size: 14.5px; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                S.hold-talk(root.agent-id, true);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                S.hold-talk(root.agent-id, false);
+            }
+        }
+    }
+}
+
+component ChatColumn {
+    in property <Agent> agent;
+    private property <int> count: root.agent.messages.length;
+    changed count => { root.scroll-to-bottom(); }
+    init => { settle.running = true; }
+    settle := Timer { interval: 30ms; running: false; triggered => { self.running = false; root.scroll-to-bottom(); } }
+
+    function scroll-to-bottom() {
+        flick.content-y = Math.min(0px, flick.height - body.preferred-height);
+    }
+
+    VerticalLayout {
+        // header
+        Rectangle {
+            height: 12px + 36px + 6px + 24px + 8px;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 8px;
+                spacing: 6px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: center;
+                    AgentAvatar { size: 36px; palette: root.agent.palette; background: root.agent.background; suggestions: root.agent.suggestions; }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    DarkCapsule {
+                        text: root.agent.name; trailing-icon: Icons.chevron-right;
+                        height: 24px; font-size: 13px; padding-x: 10px; fill: #262628;
+                        clicked => { S.close-preview(); S.profile-open = !S.profile-open; }
+                    }
+                }
+            }
+            // the sidebar hides while previewing: keep the brand in view
+            if S.preview-open: BrandLogo { x: 26px; y: 26px + (30px - self.height) / 2; size: 20px; }
+        }
+        // messages
+        flick := Flickable {
+            vertical-stretch: 1;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: flick.width;
+                padding-left: 44px;
+                padding-right: 44px;
+                padding-top: 8px;
+                padding-bottom: 20px;
+                spacing: 14px;
+                alignment: start;
+                for m in root.agent.messages: MessageView { message: m; }
+                if root.agent.next-steps.length > 0: VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 8px;
+                    SectionLabel { text: "Next steps"; }
+                    FlowChips { items: root.agent.next-steps; agent-id: root.agent.id; }
+                }
+            }
+        }
+        // composer
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    preferred-width: 330px;  // the bar fills up to 330, like .frame(maxWidth: .infinity)
+                    max-width: 330px;
+                    height: 34px + 40px;
+                    hold := HoldToTalk {
+                        x: 0;
+                        y: 34px;
+                        width: parent.width;
+                        agent-id: root.agent.id;
+                        title: S.voice == Voice.listening && S.holding-talk ? "Listening… release to send"
+                            : !S.preview-open && !S.profile-open ? "Hold Ctrl + Alt to talk" : "Hold Ctrl + Alt";
+                    }
+                    CloudMascot {
+                        x: -12px;
+                        y: 0;
+                        size: 92px;
+                        palette: root.agent.palette;
+                        paws: true;
+                        bob: true;
+                        seed: 0.6;
+                    }
+                }
+                if !S.profile-open && !S.chat-typing: VerticalLayout {
+                    alignment: end;
+                    DarkCapsule {
+                        text: "Type…"; icon: Icons.keyboard; icon-size: 16px; icon-gap: 8px;
+                        width: 118px + 32px; full-width: true;
+                        height: 40px; font-size: 14px; padding-x: 16px; fg: Theme.text-secondary; fill: #1E1F22;
+                        clicked => { S.chat-typing = true; }
+                    }
+                }
+                if !S.profile-open && S.chat-typing: VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 1;
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 20px;
+                        background: #1E1F22;
+                        border-width: 1px;
+                        border-color: #ffffff24;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 6px;
+                            spacing: 8px;
+                            Rectangle {
+                                clip: true;
+                                horizontal-stretch: 1;
+                                if S.chat-draft == "": Text { x: 0; text: "Type…"; font-size: 14px; color: Theme.text-secondary; vertical-alignment: center; }
+                                field := TextInput {
+                                    text <=> S.chat-draft;
+                                    font-size: 14px;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    selection-background-color: #4F86F780;
+                                    init => { self.focus(); }
+                                    accepted => { S.send-chat(root.agent.id, S.chat-draft); }
+                                }
+                            }
+                            Rectangle {
+                                width: 24px;
+                                Rectangle {
+                                    height: 24px;
+                                    border-radius: 12px;
+                                    background: Theme.candy2;
+                                    opacity: S.chat-draft == "" ? 0.5 : 1;
+                                    Icon { glyph: Icons.arrow-up; size: 13px; color: black; stroke-width: 2.4px; }
+                                    TouchArea { enabled: S.chat-draft != ""; mouse-cursor: pointer; clicked => { S.send-chat(root.agent.id, S.chat-draft); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                Text { text: "Release to send"; font-size: 11.5px; font-weight: 500; color: Theme.text-tertiary-14; }
+            }
+        }
+    }
+}
+
+// Right-side document preview.
+export component DocumentPreview {
+    height: 100%;
+    in property <ArtifactData> artifact;
+    Rectangle {
+        border-radius: 12px;
+        background: #111113;
+        border-width: 1px;
+        border-color: #ffffff1a;
+    }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 50px;
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 6px;
+            Text { text: S.preview-title; font-size: 14px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+            Text { text: "· " + ArtifactKinds.label(root.artifact.kind); font-size: 13px; color: Theme.text-secondary; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton { y: (parent.height - self.height) / 2; icon: Icons.open-app; size: 13px; frame: 26px; tooltip: "Open"; clicked => { S.preview-open-in-app(); } }
+            IconButton { y: (parent.height - self.height) / 2; icon: Icons.folder; size: 13px; frame: 26px; tooltip: "Show in File Explorer"; clicked => { S.preview-show-folder(); } }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: S.preview-expanded ? Icons.shrink : Icons.expand; size: 13px; frame: 26px;
+                tooltip: S.preview-expanded ? "Shrink" : "Expand";
+                clicked => { S.preview-expanded = !S.preview-expanded; }
+            }
+            IconButton { y: (parent.height - self.height) / 2; icon: Icons.xmark; size: 13px; frame: 26px; tooltip: "Close preview"; clicked => { S.close-preview(); } }
+        }
+        HorizontalLayout {
+            padding-left: 2px;
+            padding-right: 2px;
+            padding-bottom: 2px;
+            Rectangle {
+                background: white;
+                border-bottom-left-radius: 10px;
+                border-bottom-right-radius: 10px;
+                clip: true;
+                Flickable {
+                    content-height: page.preferred-height;
+                    page := VerticalLayout {
+                        padding-left: 2px;
+                        padding-right: 2px;
+                        if root.artifact.kind == 0: BriefPage { }
+                        if root.artifact.kind == 3: NotesPage { }
+                        if root.artifact.kind == 1 || root.artifact.kind == 2: VerticalLayout {
+                            padding: 20px;
+                            Rectangle {
+                                height: (parent.width - 40px) / 0.8;
+                                ArtifactThumbnail { kind: root.artifact.kind; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The Buddy's profile panel.
+export component ProfilePanel inherits Rectangle {
+    in property <Agent> agent;
+    width: 320px;
+    background: #1A1A1A;
+    Rectangle { x: 0; width: 1px; background: #ffffff12; }
+    Flickable {
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                IconButton { icon: Icons.xmark; size: 13px; frame: 26px; tooltip: "Close"; clicked => { S.profile-open = false; } }
+            }
+            HorizontalLayout {
+                alignment: center;
+                AgentAvatar { size: 120px; palette: root.agent.palette; background: root.agent.background; suggestions: root.agent.suggestions; }
+            }
+            // "Edit character" overlaps the avatar's bottom by 18
+            Rectangle {
+                height: 30px - 18px;
+                HorizontalLayout {
+                    y: -18px;
+                    height: 30px;
+                    alignment: center;
+                    WhitePill {
+                        text: "Edit character"; icon: Icons.pencil;
+                        height: 30px; font-size: 13.5px; padding-x: 16px;
+                        clicked => { S.modal-arg = root.agent.id; S.modal = Modal.edit-character; }
+                    }
+                }
+            }
+            Text { text: root.agent.name; font-size: 18px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
+            Text { text: root.agent.role; font-size: 13.5px; color: Theme.text-secondary; horizontal-alignment: center; }
+            Text { text: root.agent.description; font-size: 12.5px; color: #C2C2C8; horizontal-alignment: center; wrap: word-wrap; }
+            VerticalLayout {
+                padding-top: 12px;
+                spacing: 8px;
+                SectionLabel { text: "Routines"; }
+                GroupBackground {
+                    height: routines.preferred-height;
+                    routines := VerticalLayout {
+                        padding: 12px;
+                        Text {
+                            text: "No routines yet. Ask this " + Brand.agent + " to do something “every morning”, “every few hours”, or “every Monday” and it will run here on repeat.";
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                SectionLabel { text: "Artifacts"; }
+                if root.agent.artifacts.length == 0: Text {
+                    text: "Files this " + Brand.agent + " makes will show up here.";
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                if root.agent.artifacts.length > 0: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    for a in root.agent.artifacts: Rectangle {
+                        width: 120px;
+                        height: 112px;
+                        border-radius: 13px;
+                        background: #E6E0FA;
+                        Rectangle {
+                            width: 112px;
+                            height: 104px;
+                            border-radius: 10px;
+                            clip: true;
+                            ArtifactThumbnail { kind: a.kind; }
+                        }
+                        TouchArea { mouse-cursor: pointer; clicked => { S.open-preview(a); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AgentDetail {
+    width: 100%;
+    height: 100%;
+    in property <Agent> agent;
+    HorizontalLayout {
+        ChatColumn { agent: root.agent; horizontal-stretch: 1; }
+        if S.preview-open: HorizontalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-right: 12px;
+            DocumentPreview {
+                width: S.preview-expanded ? 560px : 430px;
+                animate width { duration: 400ms; easing: Motion.smooth; }
+                artifact: S.preview;
+            }
+        }
+        if !S.preview-open && S.profile-open: ProfilePanel { agent: root.agent; }
+    }
+}

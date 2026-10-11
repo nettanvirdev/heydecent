@@ -58,8 +58,11 @@ enum ScreenCapture {
         do {
             let content = try await shareableContent()
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
-            let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-            let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
+            // The brain sees the screen as the user does (including HeyDecent's cards and Settings),
+            // minus the cursor overlay with its bubble and drawings.
+            let overlayID = WindowRegistry.shared.overlayWindowID
+            let hidden = content.windows.filter { $0.windowID == overlayID }
+            let filter = SCContentFilter(display: display, excludingWindows: hidden)
             let config = SCStreamConfiguration()
             let frame = screen.frame
             // Long side = maxSide pixels, aspect kept.

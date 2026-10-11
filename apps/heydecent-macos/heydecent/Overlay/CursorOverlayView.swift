@@ -22,11 +22,17 @@ struct CursorOverlayView: View {
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
 
                 if cursor.bubbleVisible, !cursor.bubble.isEmpty {
-                    SpeechBubble(text: cursor.bubble)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 310, alignment: .topLeading)
-                        .offset(x: cursor.position.x + 10, y: cursor.position.y + 24)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)))
+                    GeometryReader { g in
+                        // Near the right edge the bubble hangs to the left of the cursor instead of running off screen.
+                        let width: CGFloat = 310
+                        let flip = cursor.position.x + 10 + width > g.size.width - 8
+                        let y = min(cursor.position.y + 24, g.size.height - 120)
+                        SpeechBubble(text: cursor.bubble)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: width, alignment: flip ? .topTrailing : .topLeading)
+                            .offset(x: flip ? max(8, cursor.position.x - width + 4) : cursor.position.x + 10, y: y)
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: flip ? .topTrailing : .topLeading)))
+                    }
                 }
             }
         }

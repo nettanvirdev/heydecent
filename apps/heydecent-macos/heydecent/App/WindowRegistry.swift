@@ -103,6 +103,9 @@ final class WindowRegistry {
 
     private var screenFrame: NSRect { metrics.screen.frame }
 
+    /// The cursor/drawing overlay. Screenshots for the brain leave it out (it would see its own bubble).
+    var overlayWindowID: CGWindowID { CGWindowID(overlayPanel?.windowNumber ?? 0) }
+
     func setUp() {
         metrics = NotchMetrics.current()
         let app = AppState.shared

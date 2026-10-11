@@ -90,6 +90,7 @@ final class Brain {
 
     /// The talk keys went down: start listening, grab the screen, open connections.
     func beginListening() {
+        FileHandle.standardError.write(Data("turn: keys down\n".utf8))
         cancelTurn()
         liveTranscript = ""
         preconnect()

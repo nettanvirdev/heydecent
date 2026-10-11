@@ -1006,7 +1006,10 @@ final class AppState {
         let base: CGFloat
         switch voice {
         case .listening: base = max(0.25, micLevel * 1.4)
-        case .speaking: base = 0.75
+        case .speaking:
+            // Follow what the voice is actually doing; scripted lines without audio still move a bit.
+            let out = CGFloat(SpeechPlayer.shared.outputLevel)
+            base = SpeechPlayer.shared.isPlaying ? max(0.22, min(1, out * 1.8)) : (interviewSpeaking ? 0.75 : 0.3)
         default: base = 0.3
         }
         voiceLevels = voiceLevels.indices.map { i in

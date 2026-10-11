@@ -396,14 +396,36 @@ final class Brain {
 
     /// Voice audio for one segment, with a fallback to the Mac voice if the cloud voice fails
     /// before producing any sound (no key, out of credits, offline…).
+    /// Cloud voices that failed for an account reason (bad key, no credits, blocked), keyed by the
+    /// key's last characters, so we stop asking until the key changes.
+    @ObservationIgnored private var brokenVoices: [ProviderID: String] = [:]
+
+    private func voiceIsBroken(_ id: ProviderID, key: String?) -> Bool {
+        guard let key, let bad = brokenVoices[id] else { return false }
+        return bad == String(key.suffix(8))
+    }
+
+    private func markVoiceBroken(_ id: ProviderID, key: String?, error: Error) {
+        guard let key, let e = error as? ProviderError else { return }
+        switch e {
+        case .unauthorized, .forbidden, .unavailable:
+            brokenVoices[id] = String(key.suffix(8))
+            KeyStore.shared.checks[id] = .invalid(e.userMessage)
+            print("voice: \(id.rawValue) disabled for this key: \(e.userMessage)")
+        default:
+            break
+        }
+    }
+
     private func synthesize(_ text: String) -> AsyncThrowingStream<TTSChunk, Error> {
-        let voice = settings.voice
+        let fallback = AppleVoiceProvider()
+        var voice = settings.voice
+        if voiceIsBroken(voice.info.id, key: settings.key(for: voice.info.id)) { voice = fallback }
         let key = settings.key(for: voice.info.id)
         let voiceID = settings.voiceChoice(for: voice)
         let modelID = settings.voiceModel(for: voice).id
         let speed = settings.speechSpeed
         let gate = synthGate
-        let fallback = AppleVoiceProvider()
         let fallbackVoice = settings.voiceChoice(for: fallback)
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -422,6 +444,7 @@ final class Brain {
                         continuation.finish(throwing: error)
                         return
                     }
+                    await MainActor.run { Brain.shared.markVoiceBroken(voice.info.id, key: key, error: error) }
                     print("voice: \(voice.info.name) failed (\(error)); using the Mac voice")
                     do {
                         for try await chunk in fallback.synthesize(text, voiceID: fallbackVoice, modelID: fallback.defaultModelID, speed: speed, key: nil) {

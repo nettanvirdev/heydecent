@@ -38,7 +38,7 @@ enum Theme {
     static let content = Color(hex: 0x1C1C1C)
     static let group = Color(hex: 0x2A2A2A)
     static let sidebarSelected = Color(hex: 0x3A3A39)
-    static let field = Color(hex: 0x2A2A2C)
+    static let field = Color.white.opacity(0.08)
     static let suggestionCard = Color(hex: 0x3A3A3C)
     static let toast = Color(hex: 0x2B2B2D)
 
@@ -154,10 +154,10 @@ private struct SolidCardShadow: ViewModifier {
 
 /// Graphite group used for settings rows.
 struct GroupBackground: View {
-    var cornerRadius: CGFloat = 12
+    var cornerRadius: CGFloat = 16
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Theme.group)
+            .fill(Color.white.opacity(0.06))
     }
 }
 

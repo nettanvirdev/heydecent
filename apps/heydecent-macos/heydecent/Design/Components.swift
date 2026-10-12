@@ -46,7 +46,7 @@ struct ShortcutKeyLabel: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 7)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x3A3A3C)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.1)))
     }
 }
 
@@ -287,21 +287,16 @@ struct BarsGlyph: View {
 // MARK: - Toggle
 
 struct CandyToggleStyle: ToggleStyle {
+    @Environment(\.accent) private var accent
+
     func makeBody(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
         } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                if configuration.isOn {
-                    CandyCapsule(tint: .blue, outerRing: false)
-                } else {
-                    Capsule().fill(Theme.toggleOff)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-                }
+                Capsule().fill(configuration.isOn ? accent : Color.white.opacity(0.14))
                 Circle()
-                    .fill(configuration.isOn
-                          ? AnyShapeStyle(RadialGradient(colors: [Color(hex: 0x2A2A2A), .black], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 12))
-                          : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xF2F2F2), Color(hex: 0xC9C9CB)], startPoint: .top, endPoint: .bottom)))
+                    .fill(Color.white)
                     .frame(width: 20, height: 20)
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                     .padding(3)
@@ -318,13 +313,13 @@ struct CandyToggleStyle: ToggleStyle {
 
 struct CheckBadge: View {
     var size: CGFloat = 22
+    @Environment(\.accent) private var accent
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: size * 0.48, weight: .bold))
             .foregroundStyle(.black)
             .frame(width: size, height: size)
-            .background(Circle().fill(LinearGradient(colors: [Theme.candy0, Theme.candy2], startPoint: .top, endPoint: .bottom)))
-            .overlay(Circle().strokeBorder(Theme.candyBorder, lineWidth: 1))
+            .background(Circle().fill(accent))
     }
 }
 
@@ -335,7 +330,7 @@ struct SelectionTileBackground: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
-            .fill(LinearGradient(colors: [Color(hex: 0x26262C), Color(hex: 0x1A1A1F)], startPoint: .top, endPoint: .bottom))
+            .fill(Color.white.opacity(selected ? 0.1 : 0.06))
             // Only the selected tile gets a border: plain, no glow.
             .overlay(shape.strokeBorder(Color.white.opacity(selected ? 0.75 : 0), lineWidth: 1.5))
     }
@@ -346,10 +341,7 @@ struct SelectionTileBackground: View {
 struct SectionLabel: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(1.3)
-            .foregroundStyle(Color(hex: 0x76767C))
+        NotchLabel(text: text)
             .padding(.leading, 4)
     }
 }
@@ -361,7 +353,7 @@ struct SettingsGroup<Content: View>: View {
             Group(subviews: content) { subviews in
                 ForEach(Array(subviews.enumerated()), id: \.offset) { index, subview in
                     if index > 0 {
-                        Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.horizontal, 14)
+                        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.horizontal, 16)
                     }
                     subview
                 }
@@ -413,18 +405,29 @@ struct LinkArrow: View {
     }
 }
 
+/// Page title in the notch-card style: accent ring, tracked label, big title, soft subtitle.
 struct PageHeader: View {
     let title: String
     let subtitle: String
+    @Environment(\.settingsSection) private var section
+    @Environment(\.accent) private var accent
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
+        HStack(alignment: .center, spacing: 16) {
+            if let section {
+                StepRing(symbol: section.icon, accent: accent, size: 46)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                NotchLabel(text: "Settings")
+                Text(title)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.white.opacity(0.58))
+            }
         }
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

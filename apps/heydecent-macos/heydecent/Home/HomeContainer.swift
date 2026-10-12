@@ -29,6 +29,8 @@ struct HomeContainer: View {
                 }
             }
             .frame(width: body.width, height: body.height)
+            .background { if case .settings(let section) = route { NotchSurface(accent: section.accent, reach: 2.4, anchor: 0.5, intensity: 0.32, hotspot: false) } }
+            .environment(\.accent, settingsAccent)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.top, column.height)
 
@@ -54,13 +56,27 @@ struct HomeContainer: View {
         }
     }
 
+    @ViewBuilder
     private var detailBackground: some View {
+        if case .settings = route {
+            Color.clear
+        } else {
+            homeGradient
+        }
+    }
+
+    private var homeGradient: some View {
         LinearGradient(stops: [
             .init(color: .black, location: 0),
             .init(color: Color(hex: 0x141414), location: 0.18),
             .init(color: Color(hex: 0x1C1C1C), location: 0.5),
             .init(color: Color(hex: 0x1E1E1E), location: 1),
         ], startPoint: .top, endPoint: .bottom)
+    }
+
+    private var settingsAccent: Color {
+        if case .settings(let section) = route { return section.accent }
+        return Accent.blue
     }
 
     /// Without Buddies, Home is only Settings: any Buddy route shows General instead.

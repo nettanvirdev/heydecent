@@ -111,6 +111,21 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Each page gets its own color, like the setup steps.
+    var accent: Color {
+        switch self {
+        case .account, .invite: Accent.peach
+        case .general: Accent.lavender
+        case .models: Accent.mint
+        case .voice: Accent.pink
+        case .microphone: Accent.amber
+        case .dictation: Accent.teal
+        case .shortcuts: Accent.blue
+        case .cursor: Accent.blue
+        case .agents, .integrations: Accent.lavender
+        }
+    }
+
     var icon: String {
         switch self {
         case .account: "person.crop.circle.fill"

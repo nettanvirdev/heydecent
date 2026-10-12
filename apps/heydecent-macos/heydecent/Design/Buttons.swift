@@ -28,10 +28,11 @@ struct CandyCapsule: View {
     var enabled = true
     var pressed = false
     var outerRing = true
+    @Environment(\.accent) private var accent
 
     var body: some View {
         Capsule()
-            .fill(enabled ? tint.stops[1] : CandyTint.disabledStops[1].opacity(0.5))
+            .fill(enabled ? (tint == .blue ? accent : tint.stops[1]) : CandyTint.disabledStops[1].opacity(0.5))
             .brightness(pressed ? -0.07 : 0)
     }
 }

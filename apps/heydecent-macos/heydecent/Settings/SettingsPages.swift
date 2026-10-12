@@ -475,10 +475,10 @@ struct MicrophonePage: View {
                 } label: {
                     HStack(spacing: 12) {
                         ZStack {
-                            Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1.5)
                             if selected {
-                                Circle().fill(LinearGradient(colors: [Theme.candy0, Theme.candy2], startPoint: .top, endPoint: .bottom))
-                                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.candyBorder)
+                                CheckBadge(size: 18)
+                            } else {
+                                Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5)
                             }
                         }
                         .frame(width: 18, height: 18)
@@ -744,6 +744,7 @@ private struct ChipFlow: Layout {
 // MARK: - Shortcuts
 
 struct ShortcutsPage: View {
+    @Environment(\.accent) private var accent
     @Bindable private var app = AppState.shared
 
     var body: some View {
@@ -786,10 +787,10 @@ struct ShortcutsPage: View {
                 if app.recordingShortcut == id {
                     Text("Press keys…")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Theme.cursorBlue)
+                        .foregroundStyle(accent)
                         .padding(.horizontal, 8)
                         .frame(height: 22)
-                        .background(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.cursorBlue, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(accent.opacity(0.15)))
                 } else {
                     ForEach(Array((app.shortcutLabels[id] ?? []).enumerated()), id: \.offset) { ShortcutKeyLabel(text: $0.element) }
                 }

@@ -1,5 +1,17 @@
 import SwiftUI
 
+private struct SettingsSectionKey: EnvironmentKey {
+    static let defaultValue: SettingsSection? = nil
+}
+
+extension EnvironmentValues {
+    /// The settings page a view is on, for its header ring.
+    var settingsSection: SettingsSection? {
+        get { self[SettingsSectionKey.self] }
+        set { self[SettingsSectionKey.self] = newValue }
+    }
+}
+
 struct SettingsSidebar: View {
     let selected: SettingsSection
     private var app: AppState { AppState.shared }
@@ -18,8 +30,8 @@ struct SettingsSidebar: View {
                     .buttonStyle(DarkCapsuleButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 10, foreground: Theme.textSecondary, fill: Color(hex: 0x2A2A2C)))
                 }
                 Text("Settings")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
             }
             .frame(height: 26)
             // Without the Back button the title lines up with the item icons below.
@@ -56,14 +68,10 @@ struct SettingsSidebar: View {
                 .padding(.vertical, 12)
         }
         .frame(width: 200)
-        .background(Theme.sidebar)
     }
 
     private func groupLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .tracking(1.2)
-            .foregroundStyle(Theme.textTertiary)
+        NotchLabel(text: text)
             .padding(.leading, 12)
             .padding(.top, 18)
             .padding(.bottom, 6)
@@ -91,19 +99,19 @@ private struct SettingsSidebarItem: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: section.icon)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12, weight: .semibold))
                     .frame(width: 18)
-                    .foregroundStyle(selected ? Theme.textPrimary : Theme.textSecondary)
+                    .foregroundStyle(section.accent.opacity(selected ? 1 : 0.75))
                 Text(section.title)
                     .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Theme.textPrimary : Color(hex: 0xC4C4C9))
+                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.62))
                 Spacer()
             }
             .padding(.horizontal, 12)
             .frame(height: 40)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Theme.sidebarSelected : Color.white.opacity(hovering ? 0.05 : 0))
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.white.opacity(selected ? 0.1 : hovering ? 0.05 : 0))
             )
             .contentShape(Rectangle())
         }
@@ -135,8 +143,9 @@ struct SettingsContent: View {
             }
             .padding(.leading, 28)
             .padding(.trailing, 30)
-            .padding(.top, 76)
+            .padding(.top, 60)
             .padding(.bottom, 30)
+            .environment(\.settingsSection, section)
             Color.clear.frame(height: 1).id(Self.bottomID)
         }
         .scrollIndicators(.never)

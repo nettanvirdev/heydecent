@@ -104,16 +104,16 @@ struct ModelsPage: View {
 
 private struct DemoBanner: View {
     let text: String
+    @Environment(\.accent) private var accent
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cursorBlue)
+            Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
             Text(text).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.textPrimary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cursorBlue.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.cursorBlue.opacity(0.35), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(accent.opacity(0.12)))
     }
 }
 

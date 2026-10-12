@@ -5,11 +5,12 @@ import SwiftUI
 struct InsetFieldBackground: View {
     var cornerRadius: CGFloat = 8
     var focused = false
+    @Environment(\.accent) private var accent
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
-            .fill(Color(hex: 0x1C1C1E))
-            .overlay(shape.strokeBorder(focused ? Theme.cursorBlue.opacity(0.7) : Color.white.opacity(0.09), lineWidth: 1))
+            .fill(Color.black.opacity(0.45))
+            .overlay(shape.strokeBorder(accent.opacity(focused ? 0.8 : 0), lineWidth: 1))
     }
 }

@@ -65,6 +65,8 @@ enum TourStep: Int, CaseIterable {
 enum HomeRoute: Equatable {
     case agent(String)
     case settings(SettingsSection)
+    /// The main session's conversation.
+    case chat
 }
 
 enum HomeModal: Equatable {
@@ -76,6 +78,7 @@ enum HomeModal: Equatable {
     case feedback(isBug: Bool)
     case confirmLogout
     case confirmDelete
+    case confirmClearHistory
     case comingSoon(String)
 }
 
@@ -900,6 +903,20 @@ final class AppState {
         }
         withAnimation(.easeInOut(duration: 0.2)) {
             homeRoute = .settings(section)
+            profileOpen = false
+            previewArtifact = nil
+        }
+    }
+
+    /// The main session's conversation, in the notch window.
+    func openChat() {
+        if notchMode == .peek { closePeek() }
+        if notchMode != .home {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { notchMode = .home }
+            WindowRegistry.shared.focusNotch()
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            homeRoute = .chat
             profileOpen = false
             previewArtifact = nil
         }

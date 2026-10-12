@@ -42,9 +42,14 @@ struct SettingsSidebar: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    SidebarRow(title: "Conversation", symbol: "text.bubble.fill", accent: Accent.blue, selected: false) {
+                        app.openChat()
+                    }
+                    .padding(.bottom, 10)
                     item(.account)
                     item(.general)
                     item(.models)
+                    item(.memory)
                     item(.invite)
                     groupLabel(Brand.name)
                     item(.voice)
@@ -133,6 +138,7 @@ struct SettingsContent: View {
                 case .general: GeneralPage()
                 case .invite: InvitePage()
                 case .models: ModelsPage()
+                case .memory: MemoryPage()
                 case .voice: VoicePage()
                 case .microphone: MicrophonePage()
                 case .dictation: DictationPage()

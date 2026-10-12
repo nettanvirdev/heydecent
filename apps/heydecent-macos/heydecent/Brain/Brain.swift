@@ -22,17 +22,17 @@ final class Brain {
     private(set) var liveTranscript = ""
     /// The last thing the user said or typed.
     private(set) var lastHeard = ""
-    /// Recent questions and answers, newest first (shown in the notch hover panel).
-    private(set) var recent: [RecentTurn] = []
+    /// Recent questions and answers from the main session, newest first (shown in the notch hover panel).
+    var recent: [RecentTurn] { SessionStore.shared.recentTurns(limit: 20) }
     @ObservationIgnored private var replyText = ""
+    /// The current reply belongs to a main-session turn (shown live in the conversation view).
+    @ObservationIgnored private var recordingTurn = false
 
     @ObservationIgnored private let relay = AudioRelay()
     @ObservationIgnored private var sessionTask: Task<STTSession?, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var captureTask: Task<RawCapture?, Never>?
     @ObservationIgnored private var turnTask: Task<Void, Never>?
-    @ObservationIgnored private var history: [LLMMessage] = []
-    @ObservationIgnored private var lastTurnAt = Date.distantPast
     @ObservationIgnored private var lastFrontApp: String?
     @ObservationIgnored private var turnGeneration = 0
     @ObservationIgnored private let synthGate = AsyncGate(limit: 2)
@@ -305,8 +305,10 @@ final class Brain {
         mark(shot.map { "screenshot \($0.pixelWidth)×\($0.pixelHeight), \($0.jpeg.count / 1024) KB" } ?? "no screenshot")
         guard gen == turnGeneration, !Task.isCancelled else { return }
 
-        // Request
-        if Date().timeIntervalSince(lastTurnAt) > 15 * 60 { history = [] }
+        // Request: memory notes + summary, the main session's history (cached), then this turn.
+        let store = SessionStore.shared
+        let history = Self.wireHistory(store.main.live)
+        let memory = SystemPrompt.memory(summary: store.main.summary)
         let brain = settings.brain
         let model = settings.brainModel
         let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3)
@@ -320,8 +322,13 @@ final class Brain {
             model: model.id,
             system: SystemPrompt.make(vocabulary: settings.vocabulary),
             messages: history + [LLMMessage(role: .user, parts: parts)],
-            maxTokens: mode == .voice ? 700 : 1400
+            maxTokens: mode == .voice ? 700 : 1400,
+            memory: memory,
+            cacheThrough: history.isEmpty ? nil : history.count - 1
         )
+        store.appendToMain(ChatEntry(role: .user, text: text, wire: context + "\n\n" + text, via: mode == .voice ? "voice" : "text"))
+        recordingTurn = true
+        defer { recordingTurn = false; store.streamingReply = nil }
 
         var parser = ReplyParser()
         var started = false
@@ -349,6 +356,9 @@ final class Brain {
                         pendingMarks = []
                         markFloor = turnSentences.count - 1
                     }
+                case .remember(let file, let note):
+                    mark("remember \(file)")
+                    MemoryFile(key: file)?.remember(note)
                 case .point(let tag):
                     mark("\(tag.shape.rawValue) \(tag.label)")
                     if let shot, shot.canPoint, markCount < Self.maxMarks {
@@ -376,7 +386,8 @@ final class Brain {
                     if !started, parser.raw.isEmpty { mark("first words from \(model.id)") }
                     handle(parser.feed(t))
                 case .refusal: refused = true
-                case .done: break
+                case .done(_, let inputTokens, _):
+                    if let inputTokens { store.updateMain { $0.lastPromptTokens = inputTokens } }
                 }
             }
             handle(parser.finish())
@@ -403,6 +414,7 @@ final class Brain {
             let message = (error as? ProviderError)?.userMessage ?? "something went wrong. try again"
             if started { await SpeechPlayer.shared.waitUntilIdle() }
             showError(message.isEmpty ? "stopped" : message)
+            store.appendToMain(ChatEntry(role: .note, text: "Couldn't answer: \(message)", wire: ""))
             observer.onFinished(false, pointed)
             return
         }
@@ -413,14 +425,12 @@ final class Brain {
             handle([.segment(ReplySegment(display: "hmm, i'm not sure what to say to that.", spoken: "hmm, i'm not sure what to say to that."))])
         }
 
-        recent.insert(RecentTurn(question: text, answer: replyText), at: 0)
-        if recent.count > 20 { recent.removeLast(recent.count - 20) }
-
-        // Remember the exchange (text only; screenshots aren't kept).
-        history.append(.user(context + "\n\n" + text))
-        history.append(.assistant(parser.raw.isEmpty ? "…" : parser.raw))
-        if history.count > 16 { history.removeFirst(history.count - 16) }
-        lastTurnAt = Date()
+        // Keep the exchange (text only; screenshots aren't kept), and compact in the background when it's grown.
+        store.appendToMain(ChatEntry(role: .assistant, text: replyText, wire: parser.raw.isEmpty ? "…" : parser.raw))
+        store.streamingReply = nil
+        if Compactor.shouldCompact(store.main) {
+            Task { await Compactor.compactMain() }
+        }
 
         await SpeechPlayer.shared.waitUntilIdle()
         guard gen == turnGeneration, !Task.isCancelled else { return }
@@ -442,6 +452,7 @@ final class Brain {
     @discardableResult
     private func enqueue(_ seg: ReplySegment, speakAloud: Bool) -> Int {
         replyText = replyText.isEmpty ? seg.display : replyText + " " + seg.display
+        if recordingTurn { SessionStore.shared.streamingReply = replyText }
         utteranceCounter += 1
         let id = utteranceCounter
         utterances[id] = (seg.display, max(1, seg.spoken.count))
@@ -772,6 +783,25 @@ actor AsyncGate {
 }
 
 /// One question and its answer, for the notch hover panel.
+extension Brain {
+    /// Saved lines as alternating API messages: starts with the user, merges repeats (a turn that
+    /// failed leaves a question without an answer), and ends on an answer so the new question follows.
+    static func wireHistory(_ entries: [ChatEntry]) -> [LLMMessage] {
+        var out: [(role: LLMRole, text: String)] = []
+        for entry in entries where entry.role != .note {
+            let role: LLMRole = entry.role == .user ? .user : .assistant
+            if out.isEmpty, role == .assistant { continue }
+            if let last = out.last, last.role == role {
+                out[out.count - 1].text += "\n\n" + entry.wire
+            } else {
+                out.append((role, entry.wire))
+            }
+        }
+        if out.last?.role == .user { out.removeLast() }
+        return out.map { LLMMessage(role: $0.role, parts: [.text($0.text)]) }
+    }
+}
+
 struct RecentTurn: Identifiable, Equatable {
     let id = UUID()
     var question: String

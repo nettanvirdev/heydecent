@@ -211,11 +211,8 @@ private struct RecentPeek: View {
                     }
                     }
                     Spacer()
-                    Button("Type a question") {
-                        app.closePeek()
-                        app.after(0.3) { app.openTextMode() }
-                    }
-                    .buttonStyle(NotchPillButtonStyle())
+                    Button("Open chat") { app.openChat() }
+                        .buttonStyle(NotchPillButtonStyle())
                 }
                 .padding(.horizontal, 22)
                 .padding(.bottom, 16)
@@ -268,8 +265,7 @@ private struct RecentRow: View {
 
     var body: some View {
         Button {
-            app.closePeek()
-            CursorModel.shared.say(turn.answer, hold: 6)
+            app.openChat()
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
@@ -303,6 +299,6 @@ private struct RecentRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Show this answer again")
+        .help("Open the conversation")
     }
 }

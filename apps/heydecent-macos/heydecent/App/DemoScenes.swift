@@ -9,7 +9,7 @@ enum DemoScenes {
         "welcome", "hello",
         "live", "perm-mic", "perm-ax", "perm-screen", "allset",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
-        "main", "marks", "marks2", "crowd", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
+        "main", "chat", "marks", "marks2", "crowd", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
         "home", "chat", "preview", "profile", "shippy",
         "upgrade", "newbuddy", "editcharacter", "shortcuts-popover",
     ] + SettingsSection.allCases.map { "settings-\($0.rawValue)" }
@@ -21,6 +21,15 @@ enum DemoScenes {
             let text = args[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 Brain.shared.ask(text, speakAloud: true)
+            }
+        }
+        // QA: compact the main session right away (like Settings → Memory → Compact): `-compactNow`.
+        if args.contains("-compactNow") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                Task {
+                    let ok = await Compactor.compactMain(keep: 2)
+                    FileHandle.standardError.write(Data("compact: \(ok)\n".utf8))
+                }
             }
         }
         // QA: open the cursor image picker over Settings, to check it comes up in front: `-pickCursor`.
@@ -146,6 +155,7 @@ enum DemoScenes {
         case "thinking": main(); app.voice = .thinking; CursorModel.shared.mode = .thinking
         case "speaking": main(); app.speak("(^_^)v hold control + option and i'll help you with anything")
         case "textmode": main(); app.openTextMode()
+        case "chat": main(); app.openChat()
         case "peek": main(); app.openPeek()
         case "toast": main(); app.showToast("research-buddy")
         case "draw-buddies":

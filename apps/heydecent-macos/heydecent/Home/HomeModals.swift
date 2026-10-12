@@ -22,6 +22,11 @@ struct HomeModalView: View {
                     app.modal = nil
                     CursorModel.shared.say("demo mode: nothing was deleted (ˆ▽ˆ)", hold: 2.5)
                 }
+            case .confirmClearHistory:
+                ConfirmModal(title: "Clear the conversation?", message: "\(Brand.name) forgets everything you've talked about, including the compacted summary. Your memory notes (USER.md, DECENT.md, MEMORY.md) are kept.", confirm: "Clear history", destructive: true) {
+                    SessionStore.shared.clearMain()
+                    app.modal = nil
+                }
             case .comingSoon(let what):
                 ConfirmModal(title: what, message: "This opens in your browser in the full version.", confirm: "OK", destructive: false, showsCancel: false) {
                     app.modal = nil

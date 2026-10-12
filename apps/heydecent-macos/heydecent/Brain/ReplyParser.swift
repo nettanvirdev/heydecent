@@ -32,6 +32,8 @@ nonisolated struct ReplySegment: Equatable, Sendable {
 nonisolated enum ReplyEvent: Equatable, Sendable {
     case segment(ReplySegment)
     case point(PointTag)
+    /// `[[remember:user|…]]`: a note for a memory file (user, decent or memory).
+    case remember(file: String, note: String)
 }
 
 /// Turns streamed model text into speakable segments and point tags, as early as possible.
@@ -71,7 +73,11 @@ nonisolated struct ReplyParser {
                     let body = String(buffer[open.upperBound..<close.lowerBound])
                     // Text before the tag is emitted as usual (it may hold whole sentences).
                     events += cutSentences(before, final: true).0
-                    if let tag = Self.parseTag(body) { events.append(.point(tag)) }
+                    if let memo = Self.parseRemember(body) {
+                        events.append(.remember(file: memo.file, note: memo.note))
+                    } else if let tag = Self.parseTag(body) {
+                        events.append(.point(tag))
+                    }
                     buffer = String(buffer[close.upperBound...])
                     continue
                 }
@@ -144,6 +150,20 @@ nonisolated struct ReplyParser {
             i = next
         }
         return nil
+    }
+
+    /// `remember:user|note` → ("user", "note"); without a known file name the note goes to "memory".
+    static func parseRemember(_ body: String) -> (file: String, note: String)? {
+        let trimmed = body.trimmingCharacters(in: .whitespaces)
+        guard trimmed.lowercased().hasPrefix("remember:") else { return nil }
+        let rest = trimmed.dropFirst("remember:".count)
+        let parts = rest.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        let files: Set<String> = ["user", "decent", "memory"]
+        if parts.count == 2, files.contains(parts[0].lowercased()) {
+            return parts[1].isEmpty ? nil : (parts[0].lowercased(), String(parts[1].prefix(300)))
+        }
+        let note = rest.trimmingCharacters(in: .whitespaces)
+        return note.isEmpty ? nil : ("memory", String(note.prefix(300)))
     }
 
     static let colors: Set<String> = ["red", "green", "yellow", "blue", "purple", "orange", "white", "pink"]

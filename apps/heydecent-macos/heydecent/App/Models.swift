@@ -83,7 +83,7 @@ struct Suggestion: Identifiable, Equatable {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case account, general, invite, models, voice, microphone, dictation, shortcuts, cursor, agents, integrations
+    case account, general, invite, models, memory, voice, microphone, dictation, shortcuts, cursor, agents, integrations
     var id: String { rawValue }
 
     /// Sections shown right now (hidden features drop theirs).
@@ -101,6 +101,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .invite: "Invite & Earn"
         case .models: "Models & Keys"
+        case .memory: "Memory"
         case .voice: "Voice"
         case .microphone: "Microphone"
         case .dictation: "Dictation"
@@ -117,6 +118,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .account, .invite: Accent.peach
         case .general: Accent.lavender
         case .models: Accent.mint
+        case .memory: Accent.peach
         case .voice: Accent.pink
         case .microphone: Accent.amber
         case .dictation: Accent.teal
@@ -132,6 +134,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .invite: "gift.fill"
         case .models: "key.fill"
+        case .memory: "brain.head.profile"
         case .voice: "waveform"
         case .microphone: "mic.fill"
         case .dictation: "character.cursor.ibeam"

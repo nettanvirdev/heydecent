@@ -56,11 +56,16 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             "model": request.model,
             "max_tokens": request.maxTokens,
             "stream": stream,
-            "messages": request.messages.map(wireMessage),
+            "messages": request.messages.enumerated().map { i, m in wireMessage(m, cache: i == request.cacheThrough) },
         ]
+        var system: [[String: Any]] = []
         if !request.system.isEmpty {
-            body["system"] = [["type": "text", "text": request.system, "cache_control": ["type": "ephemeral"]]]
+            system.append(["type": "text", "text": request.system, "cache_control": ["type": "ephemeral"]])
         }
+        if !request.memory.isEmpty {
+            system.append(["type": "text", "text": request.memory, "cache_control": ["type": "ephemeral"]])
+        }
+        if !system.isEmpty { body["system"] = system }
         var betas: [String] = []
         // Unknown models get no thinking/effort fields (safest for anything not in the table).
         if let config = config(for: request.model) {
@@ -78,7 +83,7 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
         return (body, betas)
     }
 
-    private static func wireMessage(_ message: LLMMessage) -> [String: Any] {
+    private static func wireMessage(_ message: LLMMessage, cache: Bool = false) -> [String: Any] {
         var content: [[String: Any]] = []
         for part in message.parts {
             switch part {
@@ -90,6 +95,7 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             }
         }
         if content.isEmpty { content.append(["type": "text", "text": "…"]) } // empty content is a 400
+        if cache { content[content.count - 1]["cache_control"] = ["type": "ephemeral"] }
         return ["role": message.role.rawValue, "content": content]
     }
 

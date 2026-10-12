@@ -56,6 +56,8 @@ nonisolated struct LLMModel: Identifiable, Hashable, Sendable {
     var detail: String
     var speed: Speed
     var supportsImages = true
+    /// Tokens the model can take in one request.
+    var contextWindow = 1_000_000
 }
 
 nonisolated enum LLMRole: String, Sendable { case user, assistant }
@@ -80,6 +82,11 @@ nonisolated struct LLMRequest: Sendable {
     var system: String
     var messages: [LLMMessage]
     var maxTokens: Int = 1024
+    /// Memory (notes and conversation summary): a second system block, cached on its own since it
+    /// changes rarely.
+    var memory: String = ""
+    /// Index of the last message of the stable history; cached so long conversations stay fast.
+    var cacheThrough: Int?
 }
 
 nonisolated enum LLMEvent: Sendable {

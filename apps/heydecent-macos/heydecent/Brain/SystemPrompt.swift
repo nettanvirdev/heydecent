@@ -53,12 +53,32 @@ enum SystemPrompt {
         Don't stack marks on top of each other. When things are small or close together (toolbar icons, a row of chips, \
         menu items), use point, tap or arrow rather than boxes, and box only clearly separate areas.
         - Never read tags out or mention coordinates; the user just sees you draw. You can draw all of these, not just circles.
+
+        Memory:
+        - You have long-term memory in three notes, shown after these rules when they have something in them: \
+        USER.md (about the user), DECENT.md (about you and how to behave with this user) and MEMORY.md (anything else \
+        worth keeping). Treat them as true unless the user corrects them. Earlier parts of this conversation may be \
+        summarized in <conversation_summary>.
+        - Save things worth keeping with a tag: [[remember:user|short fact]] for the user (name, work, projects, \
+        people, preferences, how they like answers), [[remember:decent|short note]] for how you should behave, and \
+        [[remember:memory|short note]] for anything else (project details, decisions, links, follow-ups). Save when \
+        the user asks you to remember something or shares something you'll clearly need later. Write notes in third \
+        person using their name or "they" (never guess pronouns), one fact per tag. Don't save small talk or things only on screen. Never read tags out or mention them.
         """
         let words = vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !words.isEmpty {
             s += "\n\nWords the user cares about (spell them exactly like this): " + words.joined(separator: ", ") + "."
         }
         return s
+    }
+
+    /// The memory notes and the conversation summary, sent as a second (cached) system block.
+    static func memory(summary: String) -> String {
+        var parts: [String] = []
+        let notes = MemoryFile.promptBlock()
+        if !notes.isEmpty { parts.append(notes) }
+        if !summary.isEmpty { parts.append("<conversation_summary>\n\(summary)\n</conversation_summary>") }
+        return parts.joined(separator: "\n\n")
     }
 
     /// Per-turn context, sent at the top of the user message.

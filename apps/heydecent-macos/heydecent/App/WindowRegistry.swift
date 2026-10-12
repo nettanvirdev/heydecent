@@ -384,7 +384,9 @@ final class WindowRegistry {
         let mouse = NSEvent.mouseLocation
         guard !notchHitRectGlobal().contains(mouse) else { return }
         switch app.notchMode {
-        case .home: app.closeHome()
+        // Settings and conversations stay open while you work in other apps (to copy something,
+        // say); they close with ✕ or Esc.
+        case .home: break
         case .textMode: app.closeTextMode()
         case .peek: app.closePeek()
         default: break

@@ -148,7 +148,11 @@ final class AppState {
     // MARK: Home
     var agents: [Agent] = []
     var selectedAgentID = "suggestions"
-    var homeRoute: HomeRoute = .agent("suggestions")
+    var homeRoute: HomeRoute = .agent("suggestions") {
+        didSet { if case .settings(let section) = homeRoute { lastSettingsSection = section } }
+    }
+    /// The settings page you were last on; reopening Settings from the notch goes back there.
+    var lastSettingsSection: SettingsSection = .general
     var profileOpen = false
     var previewArtifact: Artifact?
     var sidebarCollapsed = false

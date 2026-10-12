@@ -1095,8 +1095,14 @@ struct IntegrationsPage: View {
 /// Settings → Voice → add any voice by its ID (paid plans can use any voice).
 private struct AddVoiceRow: View {
     let provider: any TTSProvider
-    @State private var voiceID = ""
-    @State private var name = ""
+    private var voiceID: String {
+        get { FormDrafts.shared.text["voice.id"] ?? "" }
+        nonmutating set { FormDrafts.shared.text["voice.id"] = newValue }
+    }
+    private var name: String {
+        get { FormDrafts.shared.text["voice.name"] ?? "" }
+        nonmutating set { FormDrafts.shared.text["voice.name"] = newValue }
+    }
     @State private var adding = false
     @State private var message: String?
     private var settings: ProviderSettings { ProviderSettings.shared }
@@ -1107,7 +1113,7 @@ private struct AddVoiceRow: View {
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
             HStack(spacing: 8) {
-                TextField("", text: $voiceID, prompt: Text("Voice ID").foregroundStyle(Theme.textSecondary))
+                TextField("", text: FormDrafts.shared.binding("voice.id"), prompt: Text("Voice ID").foregroundStyle(Theme.textSecondary))
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(Theme.textPrimary)
@@ -1115,7 +1121,7 @@ private struct AddVoiceRow: View {
                     .frame(height: 30)
                     .background(InsetFieldBackground())
                     .onSubmit { add() }
-                TextField("", text: $name, prompt: Text("Name (optional)").foregroundStyle(Theme.textSecondary))
+                TextField("", text: FormDrafts.shared.binding("voice.name"), prompt: Text("Name (optional)").foregroundStyle(Theme.textSecondary))
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textPrimary)

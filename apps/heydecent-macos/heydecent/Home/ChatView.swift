@@ -53,7 +53,7 @@ struct ChatSidebar: View {
             .scrollIndicators(.never)
 
             SidebarRow(title: "Settings", symbol: "gearshape.fill", accent: Accent.lavender, selected: false) {
-                app.openSettings(.general)
+                app.openSettings(app.lastSettingsSection)
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
@@ -103,7 +103,13 @@ struct ChatView: View {
     @Bindable private var app = AppState.shared
     private var store: SessionStore { SessionStore.shared }
     private var runner: AgentRunner { AgentRunner.shared }
-    @State private var draft = ""
+    private var draft: String {
+        get { SessionStore.shared.drafts[sessionID] ?? "" }
+        nonmutating set { SessionStore.shared.drafts[sessionID] = newValue }
+    }
+    private var draftBinding: Binding<String> {
+        Binding(get: { SessionStore.shared.drafts[sessionID] ?? "" }, set: { SessionStore.shared.drafts[sessionID] = $0 })
+    }
     @State private var showEarlier = false
     @FocusState private var focused: Bool
 
@@ -342,7 +348,7 @@ struct ChatView: View {
 
     private var composer: some View {
         HStack(spacing: 10) {
-            TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Color.white.opacity(0.4)), axis: .vertical)
+            TextField("", text: draftBinding, prompt: Text(placeholder).foregroundStyle(Color.white.opacity(0.4)), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(.white)

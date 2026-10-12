@@ -32,6 +32,13 @@ enum DemoScenes {
                 }
             }
         }
+        // QA: open the edit form of the first saved tool: `-editFirstTool`.
+        if args.contains("-editFirstTool") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                let registry = ToolRegistry.shared
+                if let first = registry.servers.first { ToolForms.shared.edit = ToolFormModel(editing: first, registry: registry) }
+            }
+        }
         // QA: open the cursor image picker over Settings, to check it comes up in front: `-pickCursor`.
         if args.contains("-pickCursor") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {

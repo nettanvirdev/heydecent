@@ -15,7 +15,10 @@ struct ToolsPage: View {
         }
 
         SectionLabel(text: "Add a tool").padding(.top, 8)
-        AddToolForm(registry: registry)
+        ToolForm(model: ToolForms.shared.add, registry: registry)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(GroupBackground())
         Footnote(text: "Agents use these tools in the background without asking. Read-only tools (search, fetch) always run; turn on Trusted to let every tool of a server run. Local commands run with your Mac account's permissions, so only add ones you trust.")
             .onAppear { registry.connectIdle() }
     }
@@ -31,6 +34,7 @@ private struct ToolServerCard: View {
     @Environment(\.accent) private var accent
     private var status: ToolServerStatus { registry.status(server.id) }
     private var tools: [ToolServer.KnownTool] { registry.tools(of: server) }
+    private var editing: Bool { ToolForms.shared.edit?.editing == server.id }
 
     var body: some View {
         SettingsGroup {
@@ -133,6 +137,15 @@ private struct ToolServerCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        ToolForms.shared.edit = editing ? nil : ToolFormModel(editing: server, registry: registry)
+                    }
+                } label: {
+                    Label(editing ? "Close" : "Edit", systemImage: "pencil")
+                }
+                .buttonStyle(DarkCapsuleButtonStyle(height: 28, fontSize: 12.5, horizontalPadding: 12, foreground: Theme.textSecondary, fill: Color.white.opacity(0.08)))
+                .help("Change \(server.name)'s settings")
                 Button { registry.remove(server.id) } label: {
                     Label("Remove", systemImage: "trash")
                 }
@@ -141,6 +154,11 @@ private struct ToolServerCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            if editing, let model = ToolForms.shared.edit {
+                ToolForm(model: model, registry: registry)
+                    .padding(14)
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -200,74 +218,253 @@ private struct ToolServerCard: View {
 
 // MARK: - Adding
 
-private enum NewToolKind: String, CaseIterable, Identifiable {
+enum NewToolKind: String, CaseIterable, Identifiable {
     case url = "MCP · URL"
     case command = "MCP · command"
     case openAPI = "OpenAPI"
     var id: String { rawValue }
 }
 
-private enum SpecSource: String, CaseIterable, Identifiable {
+enum SpecSource: String, CaseIterable, Identifiable {
     case url = "From a URL"
     case paste = "Paste JSON"
     var id: String { rawValue }
 }
 
-private enum AuthChoice: String, CaseIterable, Identifiable {
+enum AuthChoice: String, CaseIterable, Identifiable {
     case none = "No auth"
     case header = "API key header"
     case bearer = "Bearer token"
     var id: String { rawValue }
 }
 
-private struct AddToolForm: View {
-    let registry: ToolRegistry
-    @State private var kind: NewToolKind = .url
-    @State private var name = ""
+/// The add/edit form's contents. Lives outside the view, so a half-filled form survives the window
+/// closing (for example to copy a key from a browser).
+@MainActor
+@Observable
+final class ToolFormModel {
+    /// The server being edited; nil when adding a new one.
+    let editing: UUID?
+    var kind: NewToolKind = .url
+    var name = ""
     // MCP · URL
-    @State private var url = ""
-    @State private var headerName = ""
-    @State private var headerValue = ""
+    var url = ""
+    var headerName = ""
+    var headerValue = ""
     // MCP · command
-    @State private var commandLine = ""
-    @State private var envText = ""
-    @State private var envSecret = true
+    var commandLine = ""
+    var envText = ""
+    var envSecret = true
     // OpenAPI
-    @State private var specSource: SpecSource = .url
-    @State private var specURL = ""
-    @State private var specText = ""
-    @State private var baseURL = ""
-    @State private var auth: AuthChoice = .none
-    @State private var authHeader = ""
-    @State private var authValue = ""
+    var specSource: SpecSource = .url
+    var specURL = ""
+    var specText = ""
+    var baseURL = ""
+    var auth: AuthChoice = .none
+    var authHeader = ""
+    var authValue = ""
 
-    @State private var adding = false
-    @State private var error: String?
-    @State private var added: String?
+    var working = false
+    var error: String?
+    var added: String?
     /// The last test failed, so "Save anyway" is offered.
-    @State private var canSaveAnyway = false
+    var canSaveAnyway = false
+
+    init() { editing = nil }
+
+    /// A form filled in from a saved server, secrets read back from the Keychain.
+    init(editing server: ToolServer, registry: ToolRegistry) {
+        editing = server.id
+        name = server.name
+        switch server.kind {
+        case .mcpURL(let s):
+            kind = .url
+            url = s.url
+            if let header = s.headers.first {
+                headerName = header.name
+                headerValue = registry.secrets.get(server.id, HeaderSetting.field(header.name)) ?? ""
+            }
+        case .mcpCommand(let s):
+            kind = .command
+            commandLine = ([s.command] + s.args).map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " ")
+            envSecret = s.env.contains { $0.secret } || s.env.isEmpty
+            envText = s.env.map { "\($0.name)=\($0.secret ? registry.secrets.get(server.id, EnvVar.field($0.name)) ?? "" : $0.value ?? "")" }
+                .joined(separator: "\n")
+        case .openAPI(let s):
+            kind = .openAPI
+            if let specURL = s.specURL {
+                specSource = .url
+                self.specURL = specURL
+            } else {
+                specSource = .paste
+                specText = registry.pastedSpec(server.id) ?? ""
+            }
+            baseURL = s.baseURL ?? ""
+            switch s.auth {
+            case .none: auth = .none
+            case .header(let header): auth = .header; authHeader = header
+            case .bearer: auth = .bearer
+            }
+            if s.auth != .none { authValue = registry.secrets.get(server.id, OpenAPISettings.authField) ?? "" }
+        }
+    }
+
+    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var isComplete: Bool {
+        switch kind {
+        case .url: !trimmed(url).isEmpty
+        case .command: !ToolText.shellWords(commandLine).isEmpty
+        case .openAPI:
+            (specSource == .url ? !trimmed(specURL).isEmpty : !trimmed(specText).isEmpty)
+                && (auth != .header || !trimmed(authHeader).isEmpty)
+        }
+    }
+
+    /// The name typed, or one made up from the address or command.
+    var resolvedName: String {
+        let typed = trimmed(name)
+        if !typed.isEmpty { return typed }
+        switch kind {
+        case .url:
+            return URL(string: trimmed(url))?.host ?? "MCP server"
+        case .command:
+            let words = ToolText.shellWords(commandLine)
+            let last = words.last { !$0.hasPrefix("-") } ?? words.first ?? "Command"
+            return (last as NSString).lastPathComponent
+        case .openAPI:
+            let source = specSource == .url ? trimmed(specURL) : trimmed(baseURL)
+            return URL(string: source)?.host ?? "API"
+        }
+    }
+
+    func makeDraft() -> ToolServerDraft {
+        var secrets: [String: String] = [:]
+        let serverKind: ToolServer.Kind
+        var specTextValue: String?
+        switch kind {
+        case .url:
+            var headers: [HeaderSetting] = []
+            let header = trimmed(headerName).isEmpty && !trimmed(headerValue).isEmpty ? "Authorization" : trimmed(headerName)
+            if !header.isEmpty {
+                headers.append(HeaderSetting(name: header))
+                secrets[HeaderSetting.field(header)] = trimmed(headerValue)
+            }
+            serverKind = .mcpURL(MCPURLSettings(url: trimmed(url), headers: headers))
+        case .command:
+            let words = ToolText.shellWords(commandLine)
+            var env: [EnvVar] = []
+            for (key, value) in ToolText.envLines(envText) {
+                env.append(EnvVar(name: key, value: envSecret ? nil : value, secret: envSecret))
+                if envSecret { secrets[EnvVar.field(key)] = value }
+            }
+            serverKind = .mcpCommand(MCPCommandSettings(command: words.first ?? "", args: Array(words.dropFirst()), env: env))
+        case .openAPI:
+            let authSetting: OpenAPISettings.Auth = switch auth {
+            case .none: .none
+            case .header: .header(name: trimmed(authHeader))
+            case .bearer: .bearer
+            }
+            if auth != .none { secrets[OpenAPISettings.authField] = trimmed(authValue) }
+            if specSource == .paste { specTextValue = specText }
+            serverKind = .openAPI(OpenAPISettings(specURL: specSource == .url ? trimmed(specURL) : nil,
+                                                  baseURL: trimmed(baseURL).isEmpty ? nil : trimmed(baseURL), auth: authSetting))
+        }
+        var server = ToolServer(name: resolvedName, kind: serverKind)
+        if let editing { server.id = editing }
+        return ToolServerDraft(server: server, secrets: secrets, specText: specTextValue)
+    }
+
+    /// Tests and saves (adds, or saves the edit). Returns true when it's done.
+    @discardableResult
+    func submit(_ registry: ToolRegistry) async -> Bool {
+        guard !working, isComplete else { return false }
+        let draft = makeDraft()
+        working = true
+        clearResult()
+        defer { working = false }
+        let failure = editing == nil ? await registry.add(draft) : await registry.update(draft)
+        if let failure {
+            error = "Couldn't connect: \(failure)"
+            canSaveAnyway = true
+            return false
+        }
+        let count = registry.tools(of: draft.server).count
+        let tools = count == 1 ? "1 tool" : "\(count) tools"
+        if editing == nil {
+            reset()
+            added = "Added \(draft.server.name) · \(tools)."
+        } else {
+            added = "Saved · \(tools)."
+        }
+        return true
+    }
+
+    /// Saves without a working connection.
+    func saveAnyway(_ registry: ToolRegistry) async {
+        guard isComplete else { return }
+        let draft = makeDraft()
+        if editing == nil {
+            registry.addWithoutTesting(draft)
+            reset()
+            added = "Saved \(draft.server.name). It'll connect when it can."
+        } else {
+            _ = await registry.update(draft, test: false)
+            clearResult()
+            added = "Saved. It'll connect when it can."
+        }
+    }
+
+    func reset() {
+        name = ""; url = ""; headerName = ""; headerValue = ""
+        commandLine = ""; envText = ""
+        specURL = ""; specText = ""; baseURL = ""; authHeader = ""; authValue = ""; auth = .none
+        clearResult()
+    }
+
+    func clearResult() {
+        error = nil
+        canSaveAnyway = false
+        added = nil
+    }
+}
+
+/// The add form, plus the one server being edited. Survives the Settings window closing.
+@MainActor
+@Observable
+final class ToolForms {
+    static let shared = ToolForms()
+    var add = ToolFormModel()
+    var edit: ToolFormModel?
+}
+
+private struct ToolForm: View {
+    @Bindable var model: ToolFormModel
+    let registry: ToolRegistry
     @Environment(\.accent) private var accent
+
+    private var isEditing: Bool { model.editing != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            pills(NewToolKind.allCases, selection: $kind)
+            if !isEditing { pills(NewToolKind.allCases, selection: $model.kind) }
 
-            field("Name", placeholder: namePlaceholder, text: $name)
+            field("Name", placeholder: namePlaceholder, text: $model.name)
 
-            switch kind {
+            switch model.kind {
             case .url:
-                field("Server URL", placeholder: "https://example.com/mcp", text: $url, mono: true)
+                field("Server URL", placeholder: "https://example.com/mcp", text: $model.url, mono: true)
                 HStack(alignment: .top, spacing: 8) {
-                    field("Header (optional)", placeholder: "Authorization", text: $headerName, mono: true)
+                    field("Header (optional)", placeholder: "Authorization", text: $model.headerName, mono: true)
                         .frame(width: 180)
-                    field("Value", placeholder: "Bearer …", text: $headerValue, mono: true, secure: true)
+                    field("Value", placeholder: "Bearer …", text: $model.headerValue, mono: true, secure: true)
                 }
             case .command:
-                field("Command", placeholder: "npx -y @modelcontextprotocol/server-everything", text: $commandLine, mono: true)
+                field("Command", placeholder: "npx -y @modelcontextprotocol/server-everything", text: $model.commandLine, mono: true)
                 VStack(alignment: .leading, spacing: 5) {
                     caption("Environment (optional, one KEY=value per line)")
-                    editor($envText, placeholder: "API_KEY=…", height: 64)
-                    Toggle(isOn: $envSecret) {
+                    editor($model.envText, placeholder: "API_KEY=…", height: 64)
+                    Toggle(isOn: $model.envSecret) {
                         Text("Keep these values in the Keychain")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.textSecondary)
@@ -276,33 +473,33 @@ private struct AddToolForm: View {
                     .tint(accent)
                 }
             case .openAPI:
-                pills(SpecSource.allCases, selection: $specSource, small: true)
-                if specSource == .url {
-                    field("Spec URL (JSON)", placeholder: "https://api.example.com/openapi.json", text: $specURL, mono: true)
+                pills(SpecSource.allCases, selection: $model.specSource, small: true)
+                if model.specSource == .url {
+                    field("Spec URL (JSON)", placeholder: "https://api.example.com/openapi.json", text: $model.specURL, mono: true)
                 } else {
                     VStack(alignment: .leading, spacing: 5) {
                         caption("Spec (JSON; convert YAML first)")
-                        editor($specText, placeholder: "{ \"openapi\": \"3.1.0\", … }", height: 120)
+                        editor($model.specText, placeholder: "{ \"openapi\": \"3.1.0\", … }", height: 120)
                     }
                 }
-                field("Base URL (optional)", placeholder: "Uses the spec's first server", text: $baseURL, mono: true)
+                field("Base URL (optional)", placeholder: "Uses the spec's first server", text: $model.baseURL, mono: true)
                 VStack(alignment: .leading, spacing: 5) {
                     caption("Auth")
-                    pills(AuthChoice.allCases, selection: $auth, small: true)
+                    pills(AuthChoice.allCases, selection: $model.auth, small: true)
                 }
-                switch auth {
+                switch model.auth {
                 case .none: EmptyView()
                 case .header:
                     HStack(alignment: .top, spacing: 8) {
-                        field("Header", placeholder: "X-API-Key", text: $authHeader, mono: true).frame(width: 180)
-                        field("Key", placeholder: "Your API key", text: $authValue, mono: true, secure: true)
+                        field("Header", placeholder: "X-API-Key", text: $model.authHeader, mono: true).frame(width: 180)
+                        field("Key", placeholder: "Your API key", text: $model.authValue, mono: true, secure: true)
                     }
                 case .bearer:
-                    field("Token", placeholder: "Your token", text: $authValue, mono: true, secure: true)
+                    field("Token", placeholder: "Your token", text: $model.authValue, mono: true, secure: true)
                 }
             }
 
-            if let error {
+            if let error = model.error {
                 Text(error)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.destructive)
@@ -311,30 +508,44 @@ private struct AddToolForm: View {
             }
 
             HStack(spacing: 8) {
-                Button(adding ? "Testing…" : "Add") { add() }
+                Button(model.working ? "Testing…" : isEditing ? "Save changes" : "Add") { submit() }
                     .buttonStyle(WhitePillButtonStyle(height: 30, fontSize: 13, horizontalPadding: 18))
-                    .disabled(adding || !isComplete)
-                    .opacity(isComplete ? 1 : 0.5)
-                if canSaveAnyway, !adding {
-                    Button("Save anyway") { saveAnyway() }
+                    .disabled(model.working || !model.isComplete)
+                    .opacity(model.isComplete ? 1 : 0.5)
+                if model.canSaveAnyway, !model.working {
+                    Button("Save anyway") { Task { await model.saveAnyway(registry); if isEditing, model.error == nil { close() } } }
                         .buttonStyle(DarkCapsuleButtonStyle(height: 30, fontSize: 12.5, horizontalPadding: 14, foreground: Theme.textSecondary, fill: Color.white.opacity(0.08)))
                 }
-                if let added {
+                if isEditing {
+                    Button("Cancel") { close() }
+                        .buttonStyle(DarkCapsuleButtonStyle(height: 30, fontSize: 12.5, horizontalPadding: 14, foreground: Theme.textSecondary, fill: Color.white.opacity(0.08)))
+                }
+                if let added = model.added {
                     Text(added)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Theme.cursorGreen)
                 }
                 Spacer()
-                Text(kindHint)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.38))
-                    .multilineTextAlignment(.trailing)
+                if !isEditing {
+                    Text(kindHint)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.38))
+                        .multilineTextAlignment(.trailing)
+                }
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GroupBackground())
-        .onChange(of: kind) { clearResult() }
+        .onChange(of: model.kind) { model.clearResult() }
+    }
+
+    private func submit() {
+        Task {
+            let done = await model.submit(registry)
+            if done, isEditing { close() }
+        }
+    }
+
+    private func close() {
+        withAnimation(.easeInOut(duration: 0.2)) { ToolForms.shared.edit = nil }
     }
 
     // MARK: Pieces
@@ -380,7 +591,7 @@ private struct AddToolForm: View {
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(InsetFieldBackground())
-            .onSubmit { if isComplete { add() } }
+            .onSubmit { if model.isComplete { submit() } }
         }
     }
 
@@ -405,7 +616,7 @@ private struct AddToolForm: View {
     }
 
     private var namePlaceholder: String {
-        switch kind {
+        switch model.kind {
         case .url: "Brave Search"
         case .command: "Filesystem"
         case .openAPI: "Docs API"
@@ -413,115 +624,10 @@ private struct AddToolForm: View {
     }
 
     private var kindHint: String {
-        switch kind {
+        switch model.kind {
         case .url: "Streamable HTTP MCP servers."
         case .command: "Runs through your login shell's PATH (npx, uvx, node…)."
         case .openAPI: "Each operation becomes a tool; GET ones count as read-only."
         }
-    }
-
-    // MARK: Saving
-
-    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var isComplete: Bool {
-        switch kind {
-        case .url: !trimmed(url).isEmpty
-        case .command: !ToolText.shellWords(commandLine).isEmpty
-        case .openAPI:
-            (specSource == .url ? !trimmed(specURL).isEmpty : !trimmed(specText).isEmpty)
-                && (auth != .header || !trimmed(authHeader).isEmpty)
-        }
-    }
-
-    /// The name typed, or one made up from the address or command.
-    private var resolvedName: String {
-        let typed = trimmed(name)
-        if !typed.isEmpty { return typed }
-        switch kind {
-        case .url:
-            return URL(string: trimmed(url))?.host ?? "MCP server"
-        case .command:
-            let words = ToolText.shellWords(commandLine)
-            let last = words.last { !$0.hasPrefix("-") } ?? words.first ?? "Command"
-            return (last as NSString).lastPathComponent
-        case .openAPI:
-            let source = specSource == .url ? trimmed(specURL) : trimmed(baseURL)
-            return URL(string: source)?.host ?? "API"
-        }
-    }
-
-    private func makeDraft() -> ToolServerDraft {
-        var secrets: [String: String] = [:]
-        let kind: ToolServer.Kind
-        var specTextValue: String?
-        switch self.kind {
-        case .url:
-            var headers: [HeaderSetting] = []
-            let header = trimmed(headerName).isEmpty && !trimmed(headerValue).isEmpty ? "Authorization" : trimmed(headerName)
-            if !header.isEmpty {
-                headers.append(HeaderSetting(name: header))
-                secrets[HeaderSetting.field(header)] = trimmed(headerValue)
-            }
-            kind = .mcpURL(MCPURLSettings(url: trimmed(url), headers: headers))
-        case .command:
-            let words = ToolText.shellWords(commandLine)
-            var env: [EnvVar] = []
-            for (key, value) in ToolText.envLines(envText) {
-                env.append(EnvVar(name: key, value: envSecret ? nil : value, secret: envSecret))
-                if envSecret { secrets[EnvVar.field(key)] = value }
-            }
-            kind = .mcpCommand(MCPCommandSettings(command: words.first ?? "", args: Array(words.dropFirst()), env: env))
-        case .openAPI:
-            let authSetting: OpenAPISettings.Auth = switch auth {
-            case .none: .none
-            case .header: .header(name: trimmed(authHeader))
-            case .bearer: .bearer
-            }
-            if auth != .none { secrets[OpenAPISettings.authField] = trimmed(authValue) }
-            if specSource == .paste { specTextValue = specText }
-            kind = .openAPI(OpenAPISettings(specURL: specSource == .url ? trimmed(specURL) : nil,
-                                            baseURL: trimmed(baseURL).isEmpty ? nil : trimmed(baseURL), auth: authSetting))
-        }
-        return ToolServerDraft(server: ToolServer(name: resolvedName, kind: kind), secrets: secrets, specText: specTextValue)
-    }
-
-    private func add() {
-        guard !adding else { return }
-        let draft = makeDraft()
-        adding = true
-        clearResult()
-        Task {
-            if let message = await registry.add(draft) {
-                error = "Couldn't connect: \(message)"
-                canSaveAnyway = true
-            } else {
-                let count = registry.tools(of: draft.server).count
-                finish("Added \(draft.server.name) · \(count == 1 ? "1 tool" : "\(count) tools").")
-            }
-            adding = false
-        }
-    }
-
-    private func saveAnyway() {
-        guard isComplete else { return }
-        let draft = makeDraft()
-        registry.addWithoutTesting(draft)
-        finish("Saved \(draft.server.name). It'll connect when it can.")
-    }
-
-    private func finish(_ message: String) {
-        name = ""; url = ""; headerName = ""; headerValue = ""
-        commandLine = ""; envText = ""
-        specURL = ""; specText = ""; baseURL = ""; authHeader = ""; authValue = ""; auth = .none
-        error = nil
-        canSaveAnyway = false
-        added = message
-    }
-
-    private func clearResult() {
-        error = nil
-        canSaveAnyway = false
-        added = nil
     }
 }

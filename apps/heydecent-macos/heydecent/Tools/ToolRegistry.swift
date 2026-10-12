@@ -134,6 +134,48 @@ final class ToolRegistry {
         }
     }
 
+    /// Changes a saved server (same id; Enabled and Trusted kept). Tests the new settings first unless
+    /// `test` is false; returns the error and changes nothing if the test fails.
+    func update(_ draft: ToolServerDraft, test: Bool = true) async -> String? {
+        guard let old = server(draft.server.id) else { return "That tool was removed." }
+        var draft = draft
+        draft.server.enabled = old.enabled
+        draft.server.trusted = old.trusted
+        draft.server.knownTools = old.knownTools
+        var opened: (ToolConnection, [ToolDescriptor])?
+        if test {
+            do {
+                opened = try await Self.open(draft.server, secrets: draft.secrets, specText: draft.specText)
+            } catch {
+                return ToolText.oneLine(error.localizedDescription, max: 300)
+            }
+        }
+        drop(old.id, status: nil)
+        // Secrets and a pasted spec the new settings no longer use.
+        for field in Set(old.secretFields).subtracting(draft.server.secretFields) { secrets.remove(old.id, field) }
+        if draft.specText?.isEmpty ?? true { try? FileManager.default.removeItem(at: specFile(old.id)) }
+        do { try save(draft) } catch {
+            opened?.0.close()
+            return error.localizedDescription
+        }
+        if let (connection, tools) = opened {
+            update(old.id) { $0.knownTools = tools.map { .init(name: $0.name, readOnly: $0.readOnly) } }
+            if draft.server.enabled {
+                connections[old.id] = connection
+                liveTools[old.id] = tools
+                statuses[old.id] = .connected(tools.count)
+            } else {
+                connection.close()
+            }
+        } else if draft.server.enabled {
+            Task { await connect(old.id) }
+        }
+        return nil
+    }
+
+    /// The pasted OpenAPI spec saved for a server, if any (for editing).
+    func pastedSpec(_ id: UUID) -> String? { try? String(contentsOf: specFile(id), encoding: .utf8) }
+
     /// Saves a server without a working connection ("Save anyway").
     func addWithoutTesting(_ draft: ToolServerDraft) {
         do { try save(draft) } catch { statuses[draft.server.id] = .failed(error.localizedDescription) }

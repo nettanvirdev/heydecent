@@ -25,7 +25,7 @@ struct PeekView: View {
                     app.showShortcutsPopover = true
                 }
                 IconButton(systemName: "gearshape.fill", size: 15, frame: 26, color: Theme.textPrimary) {
-                    app.openSettings(.general)
+                    app.openSettings(app.lastSettingsSection)
                 }
             }
             .padding(.horizontal, 22)
@@ -175,7 +175,7 @@ private struct RecentPeek: View {
                     BrandLogo(size: 20)
                     Spacer()
                     IconButton(systemName: "gearshape.fill", size: 14, frame: 26, color: Color.white.opacity(0.55)) {
-                        app.openSettings(.general)
+                        app.openSettings(app.lastSettingsSection)
                     }
                     .help("Settings")
                 }

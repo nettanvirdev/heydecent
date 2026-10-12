@@ -453,3 +453,17 @@ struct DarkSearchField: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
     }
 }
+
+/// Unfinished text in Settings forms (a key being pasted, a voice being added), kept in memory while
+/// the window is closed so you can go copy something and come back. Never written to disk.
+@MainActor
+@Observable
+final class FormDrafts {
+    static let shared = FormDrafts()
+    var text: [String: String] = [:]
+    var flags: [String: Bool] = [:]
+
+    func binding(_ key: String) -> Binding<String> {
+        Binding(get: { self.text[key] ?? "" }, set: { self.text[key] = $0 })
+    }
+}

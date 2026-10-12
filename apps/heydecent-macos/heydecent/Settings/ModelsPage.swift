@@ -187,8 +187,15 @@ private struct ModelTile: View {
 
 private struct KeyRow: View {
     let info: ProviderInfo
-    @State private var draft = ""
-    @State private var editing = false
+    // Kept in FormDrafts so a half-pasted key survives the window closing.
+    private var draft: String {
+        get { FormDrafts.shared.text["key.\(info.id.rawValue)"] ?? "" }
+        nonmutating set { FormDrafts.shared.text["key.\(info.id.rawValue)"] = newValue }
+    }
+    private var editing: Bool {
+        get { FormDrafts.shared.flags["key.\(info.id.rawValue)"] ?? false }
+        nonmutating set { FormDrafts.shared.flags["key.\(info.id.rawValue)"] = newValue }
+    }
     @State private var checking = false
     @State private var error: String?
     /// One-off confirmation after a save ("HeyDecent now speaks with ElevenLabs.").
@@ -235,7 +242,7 @@ private struct KeyRow: View {
             if editing {
                 HStack(spacing: 8) {
                     // Always a SecureField: the key is never drawn in plain text.
-                    SecureField("", text: $draft, prompt: Text(info.keyPlaceholder).foregroundStyle(Theme.textSecondary))
+                    SecureField("", text: FormDrafts.shared.binding("key.\(info.id.rawValue)"), prompt: Text(info.keyPlaceholder).foregroundStyle(Theme.textSecondary))
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(Theme.textPrimary)
@@ -270,7 +277,6 @@ private struct KeyRow: View {
         .padding(.vertical, 12)
         .frame(minHeight: 56)
         .onAppear { keys.loadHints() }
-        .onDisappear { draft = "" }
     }
 
     @ViewBuilder

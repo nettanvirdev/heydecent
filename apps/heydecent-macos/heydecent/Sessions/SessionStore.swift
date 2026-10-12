@@ -114,6 +114,8 @@ final class SessionStore {
     private(set) var temporary: [ChatSession] = []
     /// The reply being written right now (shown live in the conversation view).
     var streamingReply: String?
+    /// Unsent text in each conversation's box (nil key: the main session), kept while the window is closed.
+    var drafts: [UUID?: String] = [:]
 
     private var saveTask: Task<Void, Never>?
     private var sessionSaves: [UUID: Task<Void, Never>] = [:]

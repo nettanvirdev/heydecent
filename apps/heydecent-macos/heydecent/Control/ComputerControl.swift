@@ -120,7 +120,22 @@ final class ComputerControl {
         pending = nil
     }
 
-    /// For the turn's context: what the user just said yes to.
+    /// For the turn's context: what the user said yes to, their Shortcuts, and which music apps are open.
+    var turnContext: String {
+        var lines: [String] = []
+        if let approval = contextLine { lines.append(approval) }
+        let shortcuts = UserShortcuts.shared.names
+        if !shortcuts.isEmpty {
+            lines.append("The user's Shortcuts (mac__shortcut runs them): \(shortcuts.prefix(40).joined(separator: ", ")).")
+        }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.localizedName))
+        let music = ["Spotify", "Music"].filter(running.contains)
+        if !music.isEmpty { lines.append("Open music apps (mac__media works in the background): \(music.joined(separator: ", ")).") }
+        UserShortcuts.shared.refreshIfStale()
+        return lines.joined(separator: "\n")
+    }
+
+    /// What the user just said yes to.
     var contextLine: String? {
         guard approvedThisTurn else { return nil }
         if let what = approvedWhat, !what.isEmpty {
@@ -150,6 +165,14 @@ final class ComputerControl {
         }
         isActing = true
         defer { isActing = false }
+        if ["media", "applescript", "shortcut"].contains(action) {
+            let result = await background(action, args)
+            switch result {
+            case .done(let m): steps += 1; log.append(m); return ToolCallResult(text: m, isError: false)
+            case .failed(let m): log.append("tried to \(action), didn't work: \(m)"); return .error(m)
+            case .refused(let m): log.append("asked before \(action) (not done)"); return .error(m)
+            }
+        }
         let outcome: Outcome
         switch action {
         case "look":
@@ -365,6 +388,68 @@ final class ComputerControl {
             return .done("\(appName) is open and in front.")
         }
         return .failed("\(appName) is starting but isn't in front with a window yet. Look again (wait 2) before saying it's open.")
+    }
+
+    // MARK: In the background (no clicking)
+
+    private func background(_ action: String, _ args: [String: Any]) async -> Outcome {
+        switch action {
+        case "media": return await media(args)
+        case "applescript":
+            guard let script = args["script"] as? String, !script.trimmingCharacters(in: .whitespaces).isEmpty else {
+                return .refused("No script given.")
+            }
+            if let reason = AppleScriptRunner.forbidden(script) { return .refused(reason) }
+            let changes = (args["irreversible"] as? Bool ?? false) || AppleScriptRunner.changesThings(script)
+            if let refusal = gate(what: "run this on \((args["app"] as? String) ?? "the app"): \(script.prefix(80))", flagged: changes, words: []) {
+                return .refused(refusal)
+            }
+            let result = await AppleScriptRunner.run(script)
+            return Self.scriptOutcome(result, app: args["app"] as? String)
+        case "shortcut":
+            guard let name = args["name"] as? String, !name.isEmpty else { return .refused("Say which shortcut to run.") }
+            if let refusal = gate(what: "run the shortcut \(name)", flagged: args["irreversible"] as? Bool ?? false, words: [name]) {
+                return .refused(refusal)
+            }
+            let result = await UserShortcuts.shared.run(name, input: args["input"] as? String)
+            return result.ok ? .done(result.text) : .failed(result.text)
+        default:
+            return .refused("Unknown action.")
+        }
+    }
+
+    private func media(_ args: [String: Any]) async -> Outcome {
+        let action = (args["action"] as? String ?? "play_pause").lowercased()
+        let value = (args["value"] as? String) ?? (Self.number(args["value"]).map { String(Int($0)) })
+        if let refusal = gate(what: "\(action.replacingOccurrences(of: "_", with: " ")) the music", flagged: false, words: []) {
+            return .refused(refusal)
+        }
+        // Spotify or Music by their own commands: exact (play, not toggle) and they can say what's playing.
+        if let app = MusicApps.appName(args["app"] as? String), let script = MusicApps.script(app: app, action: action, value: value) {
+            let result = await AppleScriptRunner.run(script)
+            if result.ok {
+                if action == "now_playing" { return .done("\(app) — \(result.output)") }
+                return .done("\(app): \(action.replacingOccurrences(of: "_", with: " "))\(value.map { " \($0)" } ?? "") done.")
+            }
+            if AppleScriptRunner.isPermissionError(result.error) { return Self.scriptOutcome(result, app: app) }
+            // Fall through to the media keys.
+        }
+        let keys: [String: MediaKeys.Key] = ["play": .playPause, "pause": .playPause, "play_pause": .playPause, "next": .next,
+                                             "previous": .previous, "volume_up": .volumeUp, "volume_down": .volumeDown, "mute": .mute]
+        guard let key = keys[action] else {
+            return .failed(action == "now_playing" ? "Spotify and Music aren't open, so there's no way to read what's playing; look at the screen instead."
+                           : "\(action) needs Spotify or Music open (or use the media actions: play_pause, next, previous, volume_up, volume_down, mute).")
+        }
+        MediaKeys.press(key)
+        return .done("Pressed the \(action.replacingOccurrences(of: "_", with: " ")) media key (it controls whatever is playing).")
+    }
+
+    private static func scriptOutcome(_ result: AppleScriptRunner.Result, app: String?) -> Outcome {
+        if result.ok { return .done(result.output.isEmpty ? "Done." : "Done. It returned: \(result.output.prefix(3000))") }
+        if AppleScriptRunner.isPermissionError(result.error) {
+            return .failed("macOS didn't let \(Brand.name) control \(app ?? "that app"). The user can allow it in System Settings → Privacy & Security → Automation → \(Brand.name). Tell them, or do it by clicking instead.")
+        }
+        return .failed(result.error.isEmpty ? "the script didn't work." : String(result.error.prefix(600)))
     }
 
     // MARK: Permission
@@ -850,6 +935,25 @@ final class ComputerControl {
                                "to_label": ["type": "string", "description": "Where it goes (its visible text)."],
                                "irreversible": irreversible],
                 "required": ["from_label", "to_label"],
+            ]),
+            tool("media", "Control music and video in the background, without opening anything: play, pause, next, previous, volume, shuffle, what's playing, or play a Spotify link/URI (or an Apple Music playlist by name). Spotify and Music use their own commands; anything else (YouTube, podcasts) gets the media keys.", [
+                "type": "object",
+                "properties": ["action": ["type": "string", "enum": ["play", "pause", "play_pause", "next", "previous", "volume_up", "volume_down", "mute",
+                                                                     "set_volume", "shuffle_on", "shuffle_off", "play_uri", "now_playing"]],
+                               "app": ["type": "string", "description": "Spotify or Music (optional: whichever is open)."],
+                               "value": ["type": "string", "description": "play_uri: a spotify: URI or open.spotify.com link (Music: a playlist name). set_volume: 0-100."]],
+                "required": ["action"],
+            ]),
+            tool("applescript", "Run AppleScript to control a scriptable app in the background (Safari, Chrome, Notes, Reminders, Calendar, Mail, Finder, Messages, Spotify, Music…), e.g. tell application \"Safari\" to get name of current tab of front window. Prefer this over clicking when the app supports it. No shell commands.", [
+                "type": "object",
+                "properties": ["script": ["type": "string"], "app": ["type": "string", "description": "The app it controls."],
+                               "irreversible": irreversible],
+                "required": ["script", "app"],
+            ]),
+            tool("shortcut", "Run one of the user's Shortcuts (listed in the context) in the background, with optional text input; returns its output.", [
+                "type": "object",
+                "properties": ["name": ["type": "string"], "input": ["type": "string"], "irreversible": irreversible],
+                "required": ["name"],
             ]),
             tool("open_app", "Open or switch to an app by name (\"Safari\", \"Notes\"), or open a website by url.", [
                 "type": "object",

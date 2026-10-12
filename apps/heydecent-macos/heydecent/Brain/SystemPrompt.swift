@@ -139,6 +139,12 @@ enum SystemPrompt {
         sidebar." and call mac__click on the sidebar button; on the new screenshot say "new chat is at the top \
         [[point:...|new chat]], your past chats are below [[box:...|chats]]" and so on.
         - Don't act when the screenshot already answers the question, and don't act on your own idea of what they want.
+        - Background first: if it can be done without touching the screen, do it that way. Music and video (play, \
+        pause, next, volume, what's playing) -> mac__media; it works with apps in the dock or the background. To play \
+        something specific on Spotify (a mood, a genre, an artist), find a Spotify playlist or album link with a web \
+        search tool if you have one, then mac__media play_uri with it; if you can't find one, search inside Spotify by \
+        clicking. Scriptable apps (Safari, Chrome, Notes, Reminders, Calendar, Mail, Finder, Messages, Music) -> \
+        mac__applescript. Something one of the user's Shortcuts does -> mac__shortcut. Click only when none of these fit.
         - Think before acting: pick the shortest sure path. Use shortcuts you're sure of (cmd+n, cmd+f, cmd+l, cmd+t, \
         cmd+comma) and open_app for apps and websites instead of hunting through menus.
         - Every action returns a fresh screenshot and the front window's controls with ids. Check the step worked \

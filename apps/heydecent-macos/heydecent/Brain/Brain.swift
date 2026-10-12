@@ -66,6 +66,8 @@ final class Brain {
     // MARK: Setup
 
     func start() {
+        // The user's Shortcuts, so the brain knows what it can run.
+        UserShortcuts.shared.refreshIfStale()
         // Connect the user's tool servers in the background so voice answers can use them.
         ToolRegistry.shared.connectIdle()
         let player = SpeechPlayer.shared
@@ -318,7 +320,7 @@ final class Brain {
         let canControl = control.available && shot?.canPoint == true
         let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3,
                                            agentTools: ToolRegistry.shared.summary, agentRuns: AgentRunner.shared.contextLines(),
-                                           control: canControl ? control.contextLine ?? "" : nil)
+                                           control: canControl ? control.turnContext : nil)
         var parts: [LLMPart] = []
         if let shot, model.supportsImages {
             parts.append(.image(shot.jpeg, mediaType: "image/jpeg"))

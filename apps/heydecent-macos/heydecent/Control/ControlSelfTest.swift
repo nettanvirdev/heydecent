@@ -52,7 +52,22 @@ enum ControlSelfTest {
 
         // Tool definitions.
         let names = ComputerControl.toolList.map(\.qualifiedName)
-        check("tools: all seven", Set(names) == ["mac__click", "mac__type", "mac__keys", "mac__scroll", "mac__drag", "mac__open_app", "mac__look"], "\(names)")
+        check("tools: all ten", Set(names) == ["mac__click", "mac__type", "mac__keys", "mac__scroll", "mac__drag", "mac__open_app", "mac__look",
+                                               "mac__media", "mac__applescript", "mac__shortcut"], "\(names)")
+
+        // In the background.
+        check("scripts: shell and other scripts are never run", AppleScriptRunner.forbidden("do shell script \"rm -rf ~\"") != nil
+              && AppleScriptRunner.forbidden("run script file \"x\"") != nil && AppleScriptRunner.forbidden("tell application \"Safari\" to get URL of front document") == nil)
+        check("scripts: changing things needs a yes, reading doesn't", AppleScriptRunner.changesThings("tell application \"Mail\" to send m")
+              && AppleScriptRunner.changesThings("tell application \"Notes\" to delete note 1")
+              && !AppleScriptRunner.changesThings("tell application \"Safari\" to get name of current tab of front window"))
+        check("music: Spotify commands", MusicApps.script(app: "Spotify", action: "next", value: nil) == "tell application \"Spotify\" to next track"
+              && MusicApps.script(app: "Spotify", action: "set_volume", value: "40") == "tell application \"Spotify\" to set sound volume to 40"
+              && MusicApps.script(app: "Spotify", action: "set_volume", value: "400") == nil)
+        check("music: Spotify links become URIs", MusicApps.spotifyURI("https://open.spotify.com/playlist/37i9dQZF1DX5cO1uP1XC1g?si=abc") == "spotify:playlist:37i9dQZF1DX5cO1uP1XC1g"
+              && MusicApps.spotifyURI("https://open.spotify.com/intl-ar/album/1ATL5GLyefJaxhQzSPVrLX") == "spotify:album:1ATL5GLyefJaxhQzSPVrLX"
+              && MusicApps.spotifyURI("spotify:track:abc") == "spotify:track:abc")
+        check("music: quotes in values can't break out", MusicApps.script(app: "Music", action: "play_uri", value: "a\" & quit & \"")?.contains("\\\"") == true)
         let validNames = names.allSatisfy { $0.range(of: "^[a-zA-Z0-9_-]{1,64}$", options: .regularExpression) != nil }
         let schemasParse = ComputerControl.toolList.allSatisfy { (try? JSONSerialization.jsonObject(with: $0.inputSchema)) is [String: Any] }
         check("tools: valid names and schemas", validNames && schemasParse)

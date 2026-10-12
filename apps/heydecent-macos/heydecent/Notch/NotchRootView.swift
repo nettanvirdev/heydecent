@@ -332,7 +332,7 @@ private struct NotchCardView: View {
         case .liveInNotch:
             return Look(label: "WELCOME HOME", title: "I live in your notch now.",
                         subtitle: "Three quick permissions and we're set.",
-                        symbol: "sparkles", accent: Color(hex: 0xB49BEE), progress: 0.06,
+                        symbol: "house.fill", accent: Color(hex: 0xB49BEE), progress: 0,
                         button: "Let's start", action: { app.letsStart() })
         case .permission(let step):
             let opened = app.permissionOpened.contains(step)

@@ -876,21 +876,27 @@ extension Brain {
             var byIndex = macResults
             for await (index, result) in group { byIndex[index] = result }
             for (index, use) in uses.enumerated() {
-                let result = byIndex[index] ?? .error("No result.")
-                // Voice answers only need the gist; keep the follow-up request small and fast.
-                let text = String(result.text.prefix(12_000))
-                var block: [String: Any] = ["type": "tool_result", "tool_use_id": use.id, "content": text]
-                if let image = result.image {
-                    block["content"] = [
-                        ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image.base64EncodedString()]],
-                        ["type": "text", "text": text],
-                    ]
-                }
-                if result.isError { block["is_error"] = true }
-                results.append(block)
+                results.append(resultBlock(id: use.id, result: byIndex[index] ?? .error("No result.")))
             }
         }
         return HTTP.jsonData(results)
+    }
+
+    /// One tool_result block. Voice answers only need the gist, so text is capped to keep the follow-up
+    /// request small and fast. A screenshot goes with the text; the API only takes text in an error
+    /// result, so a failed step that has one is a normal result whose text says it didn't work.
+    static func resultBlock(id: String, result: ToolCallResult) -> [String: Any] {
+        let text = String(result.text.prefix(12_000))
+        var block: [String: Any] = ["type": "tool_result", "tool_use_id": id, "content": text]
+        if let image = result.image {
+            block["content"] = [
+                ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image.base64EncodedString()]],
+                ["type": "text", "text": text],
+            ]
+        } else if result.isError {
+            block["is_error"] = true
+        }
+        return block
     }
 
     /// Saved lines as alternating API messages: starts with the user, merges repeats (a turn that

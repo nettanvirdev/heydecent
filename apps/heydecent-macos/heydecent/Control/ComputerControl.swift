@@ -145,7 +145,11 @@ final class ComputerControl {
         defer { isActing = false }
         let outcome: Outcome
         switch action {
-        case "look": outcome = .done("Here's the screen now.")
+        case "look":
+            // Give loading content a moment (1 s unless asked otherwise).
+            let wait = min(max(Self.number(args["wait"]) ?? 1, 0), 5)
+            try? await Task.sleep(for: .milliseconds(Int(wait * 1000)))
+            outcome = .done("Here's the screen now.")
         case "click": outcome = await click(args)
         case "type": outcome = await type(args)
         case "keys": outcome = await keys(args)
@@ -200,7 +204,7 @@ final class ComputerControl {
         let double = (args["double"] as? Bool) ?? false
         let right = (args["right"] as? Bool) ?? false
         guard let target = resolve(args, label: label) else {
-            return .failed("couldn't find \(label.isEmpty ? "that" : "\"\(label)\"") on screen. Look again and use an element id or exact x,y.")
+            return .failed("couldn't find \(label.isEmpty ? "that" : "\"\(label)\"") on screen. Element ids only come from the latest controls list; otherwise give x,y from the latest screenshot.")
         }
         let name = target.element.flatMap(Self.name) ?? ""
         if let refusal = gate(what: "click \(label.isEmpty ? name : label)", flagged: args["irreversible"] as? Bool ?? false,
@@ -384,7 +388,17 @@ final class ComputerControl {
             // Global AppKit point at its middle.
             return (CGPoint(x: hit.frame.midX, y: hit.frame.midY), hit.element)
         }
-        guard let shot, let x = Self.number(args["x"]), let y = Self.number(args["y"]) else { return nil }
+        guard let shot else { return nil }
+        guard let x = Self.number(args["x"]), let y = Self.number(args["y"]) else {
+            // No usable id or x,y: find the label's words anywhere on screen.
+            let words = shot.text?.words ?? []
+            let middle = CGPoint(x: Double(shot.pixelWidth) / 2, y: Double(shot.pixelHeight) / 2)
+            guard !label.isEmpty,
+                  let rect = MarkSnapper.findLabel(label, near: middle, in: words, width: Double(shot.pixelWidth) * 20)
+            else { return nil }
+            let point = shot.globalPoint(x: rect.midX, y: rect.midY)
+            return (point, Self.element(at: point))
+        }
         let tag = PointTag(shape: .tap, x: x, y: y, label: label)
         let snapped = MarkSnapper.snap(tag, words: shot.text?.words, width: Double(shot.pixelWidth)) { px in
             ControlFinder.control(near: shot.globalPoint(x: px.x, y: px.y)).map { shot.pixelRect(global: $0) }
@@ -798,8 +812,9 @@ final class ComputerControl {
                 "type": "object",
                 "properties": ["name": ["type": "string"], "url": ["type": "string"]],
             ]),
-            tool("look", "Take a fresh screenshot and list the front window's controls. Use after waiting for something to load, or to get control ids.", [
-                "type": "object", "properties": [:] as [String: Any],
+            tool("look", "Wait a moment, then take a fresh screenshot and list the front window's controls. Use when something is still loading (wait longer each time), or to get control ids.", [
+                "type": "object",
+                "properties": ["wait": ["type": "number", "description": "Seconds to wait first, 0 to 5 (default 1)."]],
             ]),
         ]
     }()

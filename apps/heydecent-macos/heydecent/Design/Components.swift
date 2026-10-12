@@ -336,10 +336,8 @@ struct SelectionTileBackground: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
             .fill(LinearGradient(colors: [Color(hex: 0x26262C), Color(hex: 0x1A1A1F)], startPoint: .top, endPoint: .bottom))
-            .overlay(shape.strokeBorder(Color.white.opacity(selected ? 0 : 0.08), lineWidth: 1))
-            .overlay(shape.strokeBorder(Color(hex: 0xC4D6FB).opacity(selected ? 1 : 0), lineWidth: 2))
-            .overlay(shape.strokeBorder(Theme.candyBorder.opacity(selected ? 0.8 : 0), lineWidth: 1).padding(2))
-            .shadow(color: Color(hex: 0x9DB8FF).opacity(selected ? 0.25 : 0), radius: 8)
+            // Only the selected tile gets a border: plain, no glow.
+            .overlay(shape.strokeBorder(Color.white.opacity(selected ? 0.75 : 0), lineWidth: 1.5))
     }
 }
 

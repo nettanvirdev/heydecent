@@ -29,6 +29,7 @@ struct SettingsSidebar: View {
                     }
                     .buttonStyle(DarkCapsuleButtonStyle(height: 26, fontSize: 12.5, horizontalPadding: 10, foreground: Theme.textSecondary, fill: Color(hex: 0x2A2A2C)))
                 }
+                BrandLogo(size: 20)
                 Text("Settings")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)

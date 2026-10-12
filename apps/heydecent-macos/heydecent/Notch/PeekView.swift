@@ -11,7 +11,7 @@ struct PeekView: View {
     private var buddiesPeek: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                BrandLogo(size: 16)
+                BrandLogo(size: 20)
                 Button {
                     app.openHome(agentID: app.selectedAgentID)
                     app.modal = .upgrade
@@ -172,7 +172,7 @@ private struct RecentPeek: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    BrandLogo(size: 16)
+                    BrandLogo(size: 20)
                     Spacer()
                     IconButton(systemName: "gearshape.fill", size: 14, frame: 26, color: Color.white.opacity(0.55)) {
                         app.openSettings(.general)

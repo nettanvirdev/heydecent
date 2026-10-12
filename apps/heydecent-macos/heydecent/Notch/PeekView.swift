@@ -215,7 +215,8 @@ private struct RecentPeek: View {
                         .buttonStyle(NotchPillButtonStyle())
                 }
                 .padding(.horizontal, 22)
-                .padding(.bottom, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 20)
             }
         }
     }

@@ -55,7 +55,7 @@ enum NotchLayout {
     /// Text mode: the close/speaker row beside the notch, then the field clear of the notch's bottom edge.
     static func textModeHeight(_ notch: CGFloat) -> CGFloat { max(100, notch + 8 + 40 + 16) }
     /// The hover panel: Buddies and their files, or (without Buddies) recent questions.
-    static var peekSize: CGSize { Features.buddies ? CGSize(width: 440, height: 477) : CGSize(width: 420, height: 300) }
+    static var peekSize: CGSize { Features.buddies ? CGSize(width: 440, height: 477) : CGSize(width: 420, height: 330) }
 
     static func shapeSize(_ app: AppState, _ m: NotchMetrics) -> CGSize {
         let n = m.size

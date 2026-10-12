@@ -401,14 +401,17 @@ final class Brain {
             // Stream the answer; when it asks for tools, run them and continue the same answer.
             var round = 0
             var usedMac = false
+            var nudges = 0
             while true {
                 var toolUses: [(id: String, name: String, input: Data)] = []
                 var content: Data?
                 var stop: String?
+                var roundText = ""
                 for try await event in brain.stream(request, key: settings.key(for: brain.info.id)) {
                     guard gen == turnGeneration, !Task.isCancelled else { return }
                     switch event {
                     case .text(let t):
+                        roundText += t
                         if !started, parser.raw.isEmpty { mark("first words from \(model.id)") }
                         handle(parser.feed(t))
                     case .refusal: refused = true
@@ -421,7 +424,21 @@ final class Brain {
                 }
                 usedMac = usedMac || toolUses.contains { $0.name.hasPrefix("mac__") }
                 // Acting on the Mac takes a round per step.
-                let rounds = usedMac ? ControlSettings.maxSteps + 2 : Self.maxToolRounds
+                let rounds = usedMac || nudges > 0 ? ControlSettings.maxSteps + 2 : Self.maxToolRounds
+                // Said "I'll search for it next" and stopped: have it actually do that (twice at most).
+                // This round has to act (a plain "keep going" just gets more talk).
+                if stop == "end_turn", canControl, nudges < 1, round < rounds, let content, Self.promisesMore(roundText) {
+                    nudges += 1
+                    round += 1
+                    handle(parser.finish())
+                    mark("nudge: keep going")
+                    request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
+                    request.messages.append(LLMMessage(role: .user, parts: [.text("(You said you'd do that next: do it now with a tool call, don't describe it. If it's really all done, call mac__look and say so in one short sentence.)")]))
+                    request.forceTool = true
+                    handle(parser.feed(" "))
+                    continue
+                }
+                request.forceTool = false
                 guard stop == "tool_use", !toolUses.isEmpty, let content, round < rounds else { break }
                 round += 1
                 // Say what's been written so far ("one sec, checking…") while the tools run.
@@ -474,7 +491,10 @@ final class Brain {
         }
 
         // Keep the exchange (text only; screenshots aren't kept), and compact in the background when it's grown.
-        store.appendToMain(ChatEntry(role: .assistant, text: replyText, wire: parser.raw.isEmpty ? "…" : parser.raw))
+        // What it really did goes with the words, so later turns don't doubt it when the screen has moved on.
+        var wire = parser.raw.isEmpty ? "…" : parser.raw
+        if !control.log.isEmpty { wire += "\n<did>" + control.log.joined(separator: " · ") + "</did>" }
+        store.appendToMain(ChatEntry(role: .assistant, text: replyText, wire: wire))
         store.streamingReply = nil
         if Compactor.shouldCompact(store.main) {
             Task { await Compactor.compactMain() }
@@ -880,6 +900,15 @@ extension Brain {
             }
         }
         return HTTP.jsonData(results)
+    }
+
+    /// The end of a reply says it's about to do more ("I'll search for it next", "now let me open…")
+    /// rather than finishing or asking.
+    static func promisesMore(_ text: String) -> Bool {
+        let tail = String(text.suffix(220)).lowercased().replacingOccurrences(of: "’", with: "'")
+        let lastSentence = tail.split(whereSeparator: { ".!?".contains($0) }).last.map(String.init) ?? tail
+        if tail.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") { return false }
+        return lastSentence.range(of: #"\b(i'll|i will|i'm going to|i am going to|let me|next i|now i)\b"#, options: .regularExpression) != nil
     }
 
     /// One tool_result block. Voice answers only need the gist, so text is capped to keep the follow-up

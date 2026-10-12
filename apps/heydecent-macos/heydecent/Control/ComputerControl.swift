@@ -78,6 +78,8 @@ final class ComputerControl {
     /// The controls from the latest look, by the id the brain sees.
     private var elements: [Int: (element: AXUIElement, frame: CGRect)] = [:]
     private var steps = 0
+    /// What was done this turn, one line per action, saved with the answer so later turns know it happened.
+    private(set) var log: [String] = []
     /// Something the brain asked to do that needs the user's yes, and when.
     private var pending: (what: String, at: Date)?
     /// The user said yes to the pending request: this turn may do it.
@@ -102,10 +104,15 @@ final class ComputerControl {
         self.shot = shot
         elements = [:]
         steps = 0
+        log = []
         stoppedByUser = false
-        if let p = pending, Date().timeIntervalSince(p.at) < 180, Self.isYes(userText) {
+        if let p = pending, Date().timeIntervalSince(p.at) < 180, Self.isYes(userText) || Self.isDirectCommand(userText) {
             approvedThisTurn = true
             approvedWhat = p.what
+        } else if Self.isDirectCommand(userText) {
+            // "Send it." is already the OK; asking again is just friction.
+            approvedThisTurn = true
+            approvedWhat = nil
         } else {
             approvedThisTurn = false
             approvedWhat = nil
@@ -159,6 +166,13 @@ final class ComputerControl {
         default: return .error("There's no Mac tool called \(name).")
         }
         if case .done = outcome, action != "look" { steps += 1 }
+        if action != "look" {
+            switch outcome {
+            case .done(let m): log.append(m)
+            case .failed(let m): log.append("tried to \(action), didn't work: \(m)")
+            case .refused: log.append("asked before \(action) (not done)")
+            }
+        }
         CursorModel.shared.endActing()
         guard !stoppedByUser, !Task.isCancelled else { return .error("Stopped.") }
         switch outcome {
@@ -334,9 +348,23 @@ final class ComputerControl {
         if let refusal = gate(what: "open \(name)", flagged: false, words: []) { return .refused(refusal) }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        _ = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: config)
-        try? await Task.sleep(for: .milliseconds(700))
-        return .done("Opened \(appURL.deletingPathExtension().lastPathComponent).")
+        let appName = appURL.deletingPathExtension().lastPathComponent
+        let launched = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+        // Wait until it's actually in front with a window (big apps take a few seconds to start).
+        let deadline = Date().addingTimeInterval(6)
+        var front = false
+        while Date() < deadline {
+            if let app = launched ?? NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == appURL }) {
+                if !app.isActive { app.activate() }
+                if app.isFinishedLaunching, app.isActive, Self.hasWindow(app.processIdentifier) { front = true; break }
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        if front {
+            try? await Task.sleep(for: .milliseconds(350))
+            return .done("\(appName) is open and in front.")
+        }
+        return .failed("\(appName) is starting but isn't in front with a window yet. Look again (wait 2) before saying it's open.")
     }
 
     // MARK: Permission
@@ -370,6 +398,15 @@ final class ComputerControl {
             // Whole words only ("posted" in a title is fine; "post" the button isn't).
             t.range(of: "(?<![a-z])\(NSRegularExpression.escapedPattern(for: word))(?![a-z])", options: .regularExpression) != nil
         }
+    }
+
+    /// The user plainly told it to do the risky thing ("send it", "delete that email", "post it"),
+    /// not a question about it ("how do I delete…?").
+    nonisolated static func isDirectCommand(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains("?") else { return false }
+        return t.range(of: #"^(ok,? |okay,? |yes,? |yeah,? |now |go ahead and |please |just )*(send|submit|post|publish|delete|remove|trash|buy|order|pay|reply|confirm|sign out|log out|accept|unsubscribe|empty)\b"#,
+                       options: .regularExpression) != nil
     }
 
     nonisolated static func isYes(_ text: String) -> Bool {
@@ -418,6 +455,12 @@ final class ComputerControl {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         return pid == ProcessInfo.processInfo.processIdentifier ? nil : element
+    }
+
+    /// Whether the app has a window on screen.
+    static func hasWindow(_ pid: pid_t) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
     }
 
     static func frontApp() -> NSRunningApplication? {

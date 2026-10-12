@@ -80,6 +80,9 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             case .disabled: body["thinking"] = ["type": "disabled"]
             case .betweenTools: body["thinking"] = ["type": "between_tools"]
             }
+            if request.forceTool, !request.tools.isEmpty, config.thinking != .betweenTools {
+                body["tool_choice"] = ["type": "any"]
+            }
             body["output_config"] = ["effort": config.effort]
             if config.serverFallback {
                 body["fallbacks"] = "default"

@@ -91,6 +91,8 @@ nonisolated struct LLMRequest: Sendable {
     var cacheThrough: Int?
     /// Tools the model may call (the user's MCP/OpenAPI tools).
     var tools: [AgentTool] = []
+    /// This round must call one of the tools (ignored when the model is thinking, which doesn't allow it).
+    var forceTool = false
 }
 
 nonisolated enum LLMEvent: Sendable {

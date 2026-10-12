@@ -4,18 +4,25 @@ import AppKit
 /// prints PASS/FAIL lines and exits 0 (all passed) or 1.
 enum SelfTest {
     static func run(_ suite: String) async -> Bool {
+        // Never touch the real conversations.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("HeyDecent-selftest-\(UUID().uuidString)", isDirectory: true)
+        SessionStore.directoryOverride = scratch
+        defer { try? FileManager.default.removeItem(at: scratch) }
         switch suite {
         case "providers": return await ProviderSelfTest.run()
         case "audio": return await AudioSelfTest.run()
         case "brain": return await BrainSelfTest.run()
         case "tools": return await ToolsSelfTest.run()
+        case "agents": return await AgentSelfTest.run()
+        case "agents-live": return await AgentSelfTest.live()
         case "stt-bench": return await SpeechBench.run()
         case "all":
             let a = await ProviderSelfTest.run()
             let b = await AudioSelfTest.run()
             let c = await BrainSelfTest.run()
             let d = await ToolsSelfTest.run()
-            return a && b && c && d
+            let e = await AgentSelfTest.run()
+            return a && b && c && d && e
         default:
             print("unknown suite \(suite)")
             return false

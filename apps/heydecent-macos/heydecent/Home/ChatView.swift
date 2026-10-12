@@ -2,9 +2,10 @@ import SwiftUI
 
 // MARK: - Sidebar
 
-/// Sessions on the left of the conversation window. Agent sessions arrive with agents.
+/// Sessions on the left of the conversation window: the main session, then agent work.
 struct ChatSidebar: View {
     private var app: AppState { AppState.shared }
+    private var store: SessionStore { SessionStore.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,24 +21,42 @@ struct ChatSidebar: View {
             .padding(.bottom, 18)
 
             VStack(alignment: .leading, spacing: 2) {
-                SidebarRow(title: "Main session", symbol: "text.bubble.fill", accent: Accent.blue, selected: true) {}
+                SidebarRow(title: "Main session", symbol: "text.bubble.fill", accent: Accent.blue, selected: app.homeRoute == .chat) {
+                    app.openChat()
+                }
                 NotchLabel(text: "Agent work")
                     .padding(.leading, 12)
                     .padding(.top, 18)
                     .padding(.bottom, 6)
-                Text("Research agents you start show up here.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color.white.opacity(0.4))
-                    .padding(.horizontal, 12)
             }
             .padding(.horizontal, 14)
 
-            Spacer(minLength: 0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(store.temporary) { session in
+                        AgentSessionRow(session: session, selected: app.homeRoute == .session(session.id))
+                    }
+                    if store.temporary.isEmpty {
+                        Text("Research agents you start show up here.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.white.opacity(0.4))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                    }
+                    SidebarRow(title: "New agent task", symbol: "plus", accent: Accent.teal, selected: false) {
+                        app.modal = .newAgentTask
+                    }
+                }
+                .padding(.horizontal, 14)
+            }
+            .scrollIndicators(.never)
 
             SidebarRow(title: "Settings", symbol: "gearshape.fill", accent: Accent.lavender, selected: false) {
                 app.openSettings(.general)
             }
             .padding(.horizontal, 14)
+            .padding(.top, 8)
             .padding(.bottom, 14)
         }
         .frame(width: 200)
@@ -77,56 +96,85 @@ struct SidebarRow: View {
 
 // MARK: - Conversation
 
-/// The main session: everything you and HeyDecent have said, with a box to type in.
+/// A conversation with a box to type in: the main session (everything you and HeyDecent have said)
+/// or, with `sessionID`, an agent's work session (its tool calls and report).
 struct ChatView: View {
+    var sessionID: UUID?
     @Bindable private var app = AppState.shared
     private var store: SessionStore { SessionStore.shared }
+    private var runner: AgentRunner { AgentRunner.shared }
     @State private var draft = ""
     @State private var showEarlier = false
     @FocusState private var focused: Bool
 
     private static let bottomID = "chat-bottom"
 
+    init(sessionID: UUID? = nil) {
+        self.sessionID = sessionID
+    }
+
+    private var isAgent: Bool { sessionID != nil }
+    private var session: ChatSession? {
+        guard let sessionID else { return store.main }
+        return store.session(sessionID)
+    }
+    private var isRunning: Bool { sessionID.map { runner.isRunning($0) } ?? false }
+
     var body: some View {
         VStack(spacing: 0) {
-            header
-                .padding(.leading, 28)
-                .padding(.trailing, 70)
-                .padding(.top, 56)
-                .padding(.bottom, 12)
+            Group {
+                if let session, isAgent { agentHeader(session) } else { header }
+            }
+            .padding(.leading, 28)
+            .padding(.trailing, 70)
+            .padding(.top, 56)
+            .padding(.bottom, 12)
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if store.main.entries.isEmpty, store.streamingReply == nil {
-                            emptyState
-                        }
-                        earlier
-                        ForEach(store.main.entries.filter { !$0.compacted }) { entry in
-                            ChatRow(entry: entry)
-                        }
-                        if let live = store.streamingReply {
-                            ChatRow(entry: ChatEntry(role: .assistant, text: live, wire: ""), streaming: true)
-                        } else if app.voice == .thinking {
-                            ThinkingRow()
-                        }
-                        Color.clear.frame(height: 1).id(Self.bottomID)
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 8)
-                }
-                .scrollIndicators(.never)
-                .onAppear { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-                .onChange(of: store.main.entries.count) { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
-                .onChange(of: store.streamingReply) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            if let session {
+                transcript(session)
+            } else {
+                deletedState
+                Spacer()
             }
 
-            composer
-                .padding(.horizontal, 24)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
+            if session != nil {
+                composer
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                    .padding(.bottom, 20)
+            }
         }
         .onAppear { focused = true }
+    }
+
+    private func transcript(_ session: ChatSession) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if !isAgent, session.entries.isEmpty, store.streamingReply == nil {
+                        emptyState
+                    }
+                    if !isAgent { earlier }
+                    ForEach(session.entries.filter { !$0.compacted }) { entry in
+                        ChatRow(entry: entry, markdown: isAgent)
+                    }
+                    if isAgent {
+                        if isRunning { WorkingRow(toolCalls: session.toolCalls) }
+                    } else if let live = store.streamingReply {
+                        ChatRow(entry: ChatEntry(role: .assistant, text: live, wire: ""), streaming: true)
+                    } else if app.voice == .thinking {
+                        ThinkingRow()
+                    }
+                    Color.clear.frame(height: 1).id(Self.bottomID)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 8)
+            }
+            .scrollIndicators(.never)
+            .onAppear { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            .onChange(of: session.entries.count) { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+            .onChange(of: store.streamingReply) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+        }
     }
 
     // MARK: Header
@@ -153,17 +201,75 @@ struct ChatView: View {
                 Button("Clear history…", role: .destructive) { app.modal = .confirmClearHistory }
                     .disabled(store.main.entries.isEmpty)
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.6))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
-                    .contentShape(Circle())
+                moreIcon
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+        }
+    }
+
+    private func agentHeader(_ session: ChatSession) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            StepRing(symbol: RunStatusGlyph.symbol(session.status), accent: RunStatusGlyph.color(session.status),
+                     progress: isRunning ? 0.7 : 1, size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                NotchLabel(text: "Agent work")
+                Text(session.title)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(statusLine(session))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.white.opacity(0.58))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if isRunning, let id = sessionID {
+                Button("Stop") { runner.stop(id) }
+                    .buttonStyle(NotchPillButtonStyle())
+            }
+            Menu {
+                Button("Copy report") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(session.report ?? "", forType: .string)
+                }
+                .disabled(session.report == nil)
+                Divider()
+                Button("Delete…", role: .destructive) {
+                    guard let id = sessionID else { return }
+                    if isRunning { app.modal = .confirmDeleteSession(id) } else { app.deleteSession(id) }
+                }
+            } label: {
+                moreIcon
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+    }
+
+    private var moreIcon: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(Color.white.opacity(0.6))
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Color.white.opacity(0.08)))
+            .contentShape(Circle())
+    }
+
+    private func statusLine(_ session: ChatSession) -> String {
+        let model = session.model.flatMap { AnthropicProvider.config(for: $0)?.model.name } ?? ""
+        let calls = session.toolCalls == 1 ? "1 tool call" : "\(session.toolCalls) tool calls"
+        let status: RunStatus = isRunning ? .running : session.status
+        switch status {
+        case .running: return "Working · \(calls)" + (model.isEmpty ? "" : " · \(model)")
+        case .done: return "Finished \(AgentRunner.ago(session.finishedAt ?? session.updated)) · \(calls)" + (model.isEmpty ? "" : " · \(model)")
+        case .failed: return "Couldn't finish: \(session.error ?? "something went wrong")"
+        case .stopped: return "Stopped · send a message to pick it up again"
+        case .idle: return "Not started"
         }
     }
 
@@ -223,26 +329,37 @@ struct ChatView: View {
         .padding(.top, 30)
     }
 
+    private var deletedState: some View {
+        Text("This agent task was deleted.")
+            .font(.system(size: 13))
+            .foregroundStyle(Color.white.opacity(0.5))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.top, 30)
+    }
+
     // MARK: Composer
 
     private var composer: some View {
         HStack(spacing: 10) {
-            TextField("", text: $draft, prompt: Text("Message \(Brand.name)…").foregroundStyle(Color.white.opacity(0.4)), axis: .vertical)
+            TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Color.white.opacity(0.4)), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(.white)
                 .lineLimit(1...5)
                 .focused($focused)
                 .onSubmit(send)
-            Button { app.voiceReplies.toggle() } label: {
-                Image(systemName: app.voiceReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(app.voiceReplies ? 0.75 : 0.4))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+            if !isAgent {
+                Button { app.voiceReplies.toggle() } label: {
+                    Image(systemName: app.voiceReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(app.voiceReplies ? 0.75 : 0.4))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(app.voiceReplies ? "Replies are spoken. Click to read only." : "Replies are silent. Click to hear them.")
             }
-            .buttonStyle(.plain)
-            .help(app.voiceReplies ? "Replies are spoken. Click to read only." : "Replies are silent. Click to hear them.")
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 13, weight: .bold))
@@ -259,12 +376,21 @@ struct ChatView: View {
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.07)))
     }
 
-    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var placeholder: String {
+        guard isAgent else { return "Message \(Brand.name)…" }
+        return isRunning ? "Working… you can follow up when it's done" : "Ask a follow-up…"
+    }
+
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isRunning }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isRunning else { return }
         draft = ""
+        if let id = sessionID {
+            runner.followUp(id, text: text)
+            return
+        }
         CursorModel.shared.clearAnnotation()
         Brain.shared.ask(text, speakAloud: app.voiceReplies)
     }
@@ -274,6 +400,8 @@ struct ChatView: View {
 private struct ChatRow: View {
     let entry: ChatEntry
     var streaming = false
+    /// Agent sessions: replies are Markdown reports.
+    var markdown = false
 
     var body: some View {
         switch entry.role {
@@ -293,19 +421,25 @@ private struct ChatRow: View {
             }
         case .assistant:
             HStack(alignment: .top, spacing: 10) {
-                BrandLogo(size: 14, color: Accent.blue)
+                BrandLogo(size: 14, color: markdown ? Accent.teal : Accent.blue)
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(Accent.blue.opacity(0.14)))
+                    .background(Circle().fill((markdown ? Accent.teal : Accent.blue).opacity(0.14)))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.text + (streaming ? " ▍" : ""))
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(Color.white.opacity(0.9))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if markdown {
+                        MarkdownText(text: entry.text)
+                    } else {
+                        Text(entry.text + (streaming ? " ▍" : ""))
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(Color.white.opacity(0.9))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if !streaming { caption }
                 }
-                Spacer(minLength: 60)
+                Spacer(minLength: markdown ? 20 : 60)
             }
+        case .tool:
+            ToolCallRow(entry: entry)
         case .note:
             HStack {
                 Spacer()
@@ -313,6 +447,7 @@ private struct ChatRow: View {
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(1.2)
                     .foregroundStyle(Color.white.opacity(0.4))
+                    .multilineTextAlignment(.center)
                 Spacer()
             }
             .padding(.vertical, 4)
@@ -335,16 +470,39 @@ private struct ThinkingRow: View {
             BrandLogo(size: 14, color: Accent.blue)
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Accent.blue.opacity(0.14)))
-            TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle().fill(Color.white)
-                            .frame(width: 5, height: 5)
-                            .opacity(0.3 + 0.7 * max(0, sin(t * 6 - Double(i) * 0.9)))
-                    }
+            ThinkingDotsRow()
+        }
+    }
+}
+
+private struct ThinkingDotsRow: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(Color.white)
+                        .frame(width: 5, height: 5)
+                        .opacity(0.3 + 0.7 * max(0, sin(t * 6 - Double(i) * 0.9)))
                 }
             }
+        }
+    }
+}
+
+/// An agent at work: dots and how many tools it has used.
+private struct WorkingRow: View {
+    let toolCalls: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            BrandLogo(size: 14, color: Accent.teal)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Accent.teal.opacity(0.14)))
+            ThinkingDotsRow()
+            Text("Working")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.45))
         }
     }
 }

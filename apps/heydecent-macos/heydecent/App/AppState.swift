@@ -67,6 +67,16 @@ enum HomeRoute: Equatable {
     case settings(SettingsSection)
     /// The main session's conversation.
     case chat
+    /// A temporary (agent) session.
+    case session(UUID)
+
+    /// A conversation route (main or agent session): shows the chat sidebar.
+    var isChat: Bool {
+        switch self {
+        case .chat, .session: true
+        default: false
+        }
+    }
 }
 
 enum HomeModal: Equatable {
@@ -79,6 +89,10 @@ enum HomeModal: Equatable {
     case confirmLogout
     case confirmDelete
     case confirmClearHistory
+    /// Start an agent task by hand.
+    case newAgentTask
+    /// Delete an agent session that's still running.
+    case confirmDeleteSession(UUID)
     case comingSoon(String)
 }
 
@@ -910,16 +924,32 @@ final class AppState {
 
     /// The main session's conversation, in the notch window.
     func openChat() {
+        openConversation(.chat)
+    }
+
+    /// An agent session's conversation, in the notch window.
+    func openSession(_ id: UUID) {
+        SessionStore.shared.updateSession(id) { $0.unread = false }
+        openConversation(.session(id))
+    }
+
+    private func openConversation(_ route: HomeRoute) {
         if notchMode == .peek { closePeek() }
         if notchMode != .home {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { notchMode = .home }
             WindowRegistry.shared.focusNotch()
         }
         withAnimation(.easeInOut(duration: 0.2)) {
-            homeRoute = .chat
+            homeRoute = route
             profileOpen = false
             previewArtifact = nil
         }
+    }
+
+    /// Deletes an agent session (stopping it first); shows the main session if it was open.
+    func deleteSession(_ id: UUID) {
+        if homeRoute == .session(id) { homeRoute = .chat }
+        AgentRunner.shared.delete(id)
     }
 
     func closeHome() {

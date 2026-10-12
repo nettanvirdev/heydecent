@@ -18,7 +18,7 @@ struct HomeContainer: View {
                 if case .settings(let section) = route {
                     SettingsSidebar(selected: section)
                         .transition(.move(edge: .leading).combined(with: .opacity))
-                } else if route == .chat {
+                } else if route.isChat {
                     ChatSidebar()
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 } else if !app.sidebarCollapsed, app.previewArtifact == nil {
@@ -35,8 +35,8 @@ struct HomeContainer: View {
             .background {
                 if case .settings(let section) = route {
                     NotchSurface(accent: section.accent, reach: 2.4, anchor: 0.5, intensity: 0.32, hotspot: false)
-                } else if route == .chat {
-                    NotchSurface(accent: Accent.blue, reach: 2.4, anchor: 0.5, intensity: 0.32, hotspot: false)
+                } else if route.isChat {
+                    NotchSurface(accent: settingsAccent, reach: 2.4, anchor: 0.5, intensity: 0.32, hotspot: false)
                 }
             }
             .environment(\.accent, settingsAccent)
@@ -69,7 +69,7 @@ struct HomeContainer: View {
     private var detailBackground: some View {
         if case .settings = route {
             Color.clear
-        } else if route == .chat {
+        } else if route.isChat {
             Color.clear
         } else {
             homeGradient
@@ -87,7 +87,7 @@ struct HomeContainer: View {
 
     private var settingsAccent: Color {
         if case .settings(let section) = route { return section.accent }
-        if route == .chat { return Accent.blue }
+        if case .session = route { return Accent.teal }
         return Accent.blue
     }
 
@@ -114,6 +114,9 @@ struct HomeContainer: View {
                 .id(section)
         case .chat:
             ChatView()
+        case .session(let id):
+            ChatView(sessionID: id)
+                .id(id)
         }
     }
 

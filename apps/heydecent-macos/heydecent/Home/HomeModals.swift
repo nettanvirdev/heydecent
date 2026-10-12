@@ -27,6 +27,13 @@ struct HomeModalView: View {
                     SessionStore.shared.clearMain()
                     app.modal = nil
                 }
+            case .newAgentTask:
+                NewAgentTaskModal()
+            case .confirmDeleteSession(let id):
+                ConfirmModal(title: "Delete this agent task?", message: "It's still working. Deleting stops it and removes its conversation and report.", confirm: "Delete", destructive: true) {
+                    app.deleteSession(id)
+                    app.modal = nil
+                }
             case .comingSoon(let what):
                 ConfirmModal(title: what, message: "This opens in your browser in the full version.", confirm: "OK", destructive: false, showsCancel: false) {
                     app.modal = nil
@@ -48,7 +55,8 @@ struct HomeModalView: View {
         case .whatsNew, .newBuddy, .editCharacter: Accent.lavender
         case .upgrade: Accent.amber
         case .feedback: Accent.blue
-        case .confirmDelete: Accent.peach
+        case .confirmDelete, .confirmDeleteSession: Accent.peach
+        case .newAgentTask: Accent.teal
         default: Accent.blue
         }
     }
@@ -340,6 +348,100 @@ private struct FeedbackModal: View {
             }
         }
         .frame(width: 420)
+    }
+}
+
+/// Starts an agent task by hand: what to do, an optional title, and the model.
+private struct NewAgentTaskModal: View {
+    @State private var title = ""
+    @State private var task = ""
+    @Bindable private var runner = AgentRunner.shared
+    @FocusState private var taskFocused: Bool
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                StepRing(symbol: "sparkle.magnifyingglass", accent: Accent.teal, size: 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    NotchLabel(text: "Agent work")
+                    Text("New agent task").font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                    Text("It researches in the background and reports back here.")
+                        .font(.system(size: 12.5)).foregroundStyle(Color.white.opacity(0.58))
+                }
+                Spacer()
+                IconButton(systemName: "xmark", size: 12, frame: 26) { app.modal = nil }
+            }
+            TextField("", text: $title, prompt: Text("Title (optional)").foregroundStyle(Color.white.opacity(0.4)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+            ZStack(alignment: .topLeading) {
+                if task.isEmpty {
+                    Text("What should it find out? Include every detail it needs.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $task)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white)
+                    .scrollContentBackground(.hidden)
+                    .focused($taskFocused)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 8)
+            }
+            .frame(height: 120)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach(runner.models) { model in
+                        Button(model.name) { runner.modelID = model.id }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "cpu").font(.system(size: 11, weight: .semibold))
+                        Text(runner.models.first { $0.id == runner.modelID }?.name ?? runner.modelID)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .contentShape(Capsule())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("The model agents run on")
+                Spacer()
+                Button("Cancel") { app.modal = nil }
+                    .buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                Button("Start", action: start)
+                    .buttonStyle(NotchPillButtonStyle())
+                    .disabled(trimmedTask.isEmpty)
+            }
+        }
+        .frame(width: 460)
+        .onAppear { taskFocused = true }
+    }
+
+    private var trimmedTask: String { task.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func start() {
+        guard !trimmedTask.isEmpty else { return }
+        var name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { name = trimmedTask.split(separator: " ").prefix(6).joined(separator: " ") }
+        let id = AgentRunner.shared.start(title: name, task: trimmedTask)
+        app.modal = nil
+        app.openSession(id)
     }
 }
 

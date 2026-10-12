@@ -368,9 +368,6 @@ private struct NoteCard: View {
                 .padding(.vertical, 9)
                 .frame(width: width, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0xFFF6C9)))
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3).padding(.vertical, 8).padding(.leading, 5)
-                }
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                 .scaleEffect(shown ? 1 : 0.7, anchor: flip ? .trailing : .leading)
                 .opacity(shown ? 1 : 0)

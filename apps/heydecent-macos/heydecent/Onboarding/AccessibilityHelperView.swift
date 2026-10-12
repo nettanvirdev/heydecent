@@ -9,13 +9,13 @@ struct AccessibilityHelperView: View {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.cursorBlue)
+                    .foregroundStyle(Accent.pink)
                     .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color(hex: 0x24304A)))
+                    .background(Circle().fill(Accent.pink.opacity(0.16)))
                     .modifier(NudgeModifier())
                 Text("I'm \(Brand.name) — drag me into the list above.")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(.white)
                 Spacer(minLength: 0)
                 Button { app.skipPermission(.accessibility) } label: {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textSecondary)
@@ -37,19 +37,17 @@ struct AccessibilityHelperView: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 50)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x26272B)))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cursorBlue.opacity(0.35), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.08)))
             .contentShape(Rectangle())
             .onDrag {
                 NSItemProvider(object: Bundle.main.bundleURL as NSURL)
             }
             .help("Drag into the Accessibility list")
         }
-        .padding(14)
+        .padding(16)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(hex: 0x1C1C1E))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            NotchSurface(accent: Accent.pink, anchor: 0.3, intensity: 0.6, hotspot: false)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         )
         .padding(8)

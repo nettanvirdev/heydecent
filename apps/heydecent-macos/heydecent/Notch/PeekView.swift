@@ -200,6 +200,7 @@ private struct RecentPeek: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 8) {
+                    if !brain.recent.isEmpty {
                     HStack(spacing: 5) {
                         Text("Hold").font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.5))
                         // Compact key symbols (⌃ ⌥) so the footer never truncates.
@@ -207,6 +208,7 @@ private struct RecentPeek: View {
                             ShortcutKeyLabel(text: String($0.element.split(separator: " ").first ?? Substring($0.element)))
                         }
                         Text("to talk").font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.5))
+                    }
                     }
                     Spacer()
                     Button("Type a question") {

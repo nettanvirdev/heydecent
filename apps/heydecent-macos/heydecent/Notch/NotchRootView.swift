@@ -156,7 +156,8 @@ private struct NotchBody: View {
                         .init(color: Color(hex: 0x1D1D1D), location: 0.24),
                         .init(color: Color(hex: 0x1F1F1F), location: 1),
                     ], startPoint: .top, endPoint: .bottom))
-                    .opacity(app.notchMode == .peek ? 1 : 0)
+                    // Without Buddies the peek is pure black like the setup cards.
+                    .opacity(app.notchMode == .peek && Features.buddies ? 1 : 0)
             )
     }
 

@@ -28,13 +28,24 @@ struct HomeModalView: View {
                 }
             }
         }
-        .padding(22)
+        .padding(24)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(hex: 0x232325))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+            NotchSurface(accent: accent, reach: 1.4, anchor: 0.4, intensity: 0.45, hotspot: false)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
         )
+        .environment(\.accent, accent)
+    }
+
+    /// Each dialog gets a color, like the notch cards.
+    private var accent: Color {
+        switch modal {
+        case .whatsNew, .newBuddy, .editCharacter: Accent.lavender
+        case .upgrade: Accent.amber
+        case .feedback: Accent.blue
+        case .confirmDelete: Accent.peach
+        default: Accent.blue
+        }
     }
 }
 
@@ -46,9 +57,9 @@ private struct ModalHeader: View {
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text(title).font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.58))
                 }
             }
             Spacer()
@@ -338,7 +349,7 @@ private struct ConfirmModal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text(title).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
             Text(message).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

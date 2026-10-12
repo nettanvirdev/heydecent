@@ -26,24 +26,24 @@ struct TourView: View {
 
     private var header: some View {
         ZStack {
-            ProgressDots(count: TourStep.allCases.count, current: app.tourStep.rawValue)
+            ProgressDots(count: app.tourSteps.count, current: app.tourStepIndex)
             HStack(spacing: 14) {
-                if app.tourStep != .hear {
+                if app.tourStepIndex > 0 {
                     TextLinkButton(title: "Back", systemImage: "chevron.left", fontSize: 13) { app.tourBack() }
                 }
                 Spacer()
-                if app.tourStep != .hear {
+                if app.tourStepIndex > 0 {
                     Button { app.musicOn.toggle() } label: {
                         Image(systemName: app.musicOn ? "music.note" : "speaker.slash")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Ink.secondary)
                             .frame(width: 20, height: 20)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(app.musicOn ? "Mute music" : "Play music")
                 }
-                if app.tourStep != .oneMore {
+                if !app.isLastTourStep {
                     TextLinkButton(title: "Skip demo", fontSize: 13) { app.skipTour() }
                 }
             }
@@ -63,10 +63,10 @@ private struct TourTitle: View {
         VStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(Ink.primary)
             Text(subtitle)
                 .font(.system(size: 13.5))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(2.5)
                 .fixedSize(horizontal: false, vertical: true)
@@ -81,10 +81,11 @@ private struct ContinueButton: View {
     private var app: AppState { AppState.shared }
 
     var body: some View {
-        Button("Continue") { app.tourNext() }
-            .buttonStyle(CandyButtonStyle(height: 40, fontSize: 15, horizontalPadding: 24))
+        // On the last step tourNext() finishes the tour.
+        Button(app.isLastTourStep && app.tourStep != .oneMore ? "Finish" : "Continue") { app.tourNext() }
+            .buttonStyle(SetupButtonStyle(width: 230))
             .disabled(!enabled)
-            .padding(.bottom, 24)
+            .padding(.bottom, 30)
     }
 }
 
@@ -96,13 +97,13 @@ private struct HoldKeysRow: View {
         HStack(spacing: 10) {
             Text("Hold")
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.trailing, 2)
             KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl)
             KeyCap(symbol: "⌥", label: "option", pressed: app.heldOption)
             Text(trailing)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.leading, 2)
         }
     }
@@ -112,7 +113,8 @@ private struct HoldKeysRow: View {
 
 private struct HearStep: View {
     @Bindable private var app = AppState.shared
-    private let devices = ["System Default", "AirPods Pro", "MacBook Pro Microphone"]
+    /// Mirrors `MicMonitor.shared.selectedDeviceUID` so the label redraws right away.
+    @State private var selectedUID: String? = MicMonitor.shared.selectedDeviceUID
 
     var body: some View {
         VStack(spacing: 0) {
@@ -122,23 +124,24 @@ private struct HearStep: View {
             SpeechChip(text: "Testing, testing, 1, 2, 3", active: app.micLevel > 0.3)
                 .padding(.top, 44)
             Menu {
-                ForEach(devices, id: \.self) { device in
+                ForEach(MicChoices.all) { choice in
                     Button {
-                        app.inputDevice = device
+                        MicMonitor.shared.selectedDeviceUID = choice.uid
+                        selectedUID = choice.uid
                     } label: {
-                        if app.inputDevice == device { Label(device, systemImage: "checkmark") } else { Text(device) }
+                        if MicChoices.effectiveUID(selectedUID) == choice.uid { Label(choice.name, systemImage: "checkmark") } else { Text(choice.name) }
                     }
                 }
             } label: {
                 HStack(spacing: 9) {
-                    Image(systemName: "mic").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
-                    Text(app.inputDevice).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                    Image(systemName: "mic").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
+                    Text(MicChoices.name(for: selectedUID)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Ink.primary).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.secondary)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x1C1D24)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white).shadow(color: .black.opacity(0.07), radius: 5, y: 2))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -149,6 +152,7 @@ private struct HearStep: View {
             Spacer(minLength: 0)
             ContinueButton()
         }
+        .onAppear { selectedUID = MicMonitor.shared.selectedDeviceUID }
     }
 }
 
@@ -160,11 +164,11 @@ private struct TalkStep: View {
             TourTitle(title: "This is how you talk to me", subtitle: "Hold the keys down, say hi or tell me your name, then let go. I'm listening the whole time you hold them.")
             HoldKeysRow()
                 .padding(.top, 70)
-            SpeechChip(text: "My name is \(DemoData.firstName)", active: app.voice == .listening)
+            SpeechChip(text: Features.accounts ? "My name is \(DemoData.firstName)" : "Hi! Nice to meet you", active: app.voice == .listening)
                 .padding(.top, 14)
             Text(app.tourStatus)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 14)
                 .contentTransition(.opacity)
             Spacer(minLength: 0)
@@ -205,19 +209,19 @@ private struct CuriousStep: View {
                         answerButton
                             .frame(width: 330)
                         HStack(spacing: 9) {
-                            Image(systemName: "keyboard").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
-                            TextField("", text: $app.interviewTyped, prompt: Text("Or type here").foregroundStyle(Theme.textTertiary))
+                            Image(systemName: "keyboard").font(.system(size: 13)).foregroundStyle(Ink.tertiary)
+                            TextField("", text: $app.interviewTyped, prompt: Text("Or type here").foregroundStyle(Ink.tertiary))
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14))
-                                .foregroundStyle(Theme.textPrimary)
+                                .foregroundStyle(Ink.primary)
                                 .focused($typingFocused)
                                 .onSubmit { app.answerInterview(app.interviewTyped) }
                                 .disabled(app.interviewSpeaking)
                         }
                         .padding(.horizontal, 16)
                         .frame(width: 198, height: 52)
-                        .background(Capsule().fill(Color(hex: 0x1C1D22)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                        .background(Capsule().fill(Color.white).shadow(color: .black.opacity(0.07), radius: 5, y: 2))
+                        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
                     }
                     .offset(x: 106, y: 284)
                     .transition(.opacity)
@@ -285,7 +289,7 @@ private struct DrawStep: View {
                 .padding(.top, 14)
             Text(app.tourStatus)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 14)
             Spacer(minLength: 0)
             ContinueButton(enabled: app.tourCompleted.contains(.draw))
@@ -305,17 +309,17 @@ private struct CircleStep: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                 .padding(.top, 26)
             HStack(spacing: 7) {
-                Text("Hold").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                Text("Hold").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
                 KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl, size: 43)
                 KeyCap(symbol: "⌥", label: "option", pressed: app.heldOption, size: 43)
-                Text("and").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                Text("and").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
                 Image(systemName: "scribble")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.cursorBlue)
                     .frame(width: 43, height: 43)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom)))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
-                Text("highlight anything, then ask").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [Color.white, Color(hex: 0xF1EFF5)], startPoint: .top, endPoint: .bottom)).shadow(color: .black.opacity(0.10), radius: 4, y: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.black.opacity(0.07), lineWidth: 1))
+                Text("highlight anything, then ask").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
             }
             .padding(.top, 14)
             Spacer(minLength: 0)
@@ -383,14 +387,20 @@ nonisolated private struct LoopPath: Shape {
 private struct TypeStep: View {
     private var app: AppState { AppState.shared }
 
+    /// "Claude" for Anthropic, otherwise the brain provider's name.
+    private var brainName: String {
+        let settings = ProviderSettings.shared
+        return settings.brainID == .anthropic ? "Claude" : settings.brain.info.name
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            TourTitle(title: "Not in the mood to talk? Type", subtitle: "Double-tap control and you can just talk to me ChatGPT style. But, just a note I use Claude in the background!")
+            TourTitle(title: "Not in the mood to talk? Type", subtitle: "Double-tap control and you can just talk to me ChatGPT style. But, just a note I use \(brainName) in the background!")
             KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl)
                 .padding(.top, 84)
             Text(app.tourCompleted.contains(.type) ? "nice, that's it!" : "tap it twice, quickly")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 16)
             Spacer(minLength: 0)
             ContinueButton()
@@ -408,7 +418,7 @@ private struct OneMoreStep: View {
                 .frame(height: 120)
                 .padding(.top, 44)
             Button("Show me") { app.finishTour() }
-                .buttonStyle(CandyButtonStyle(height: 40, fontSize: 15, horizontalPadding: 22))
+                .buttonStyle(SetupButtonStyle(width: 230))
                 .padding(.top, 22)
             Spacer(minLength: 0)
         }

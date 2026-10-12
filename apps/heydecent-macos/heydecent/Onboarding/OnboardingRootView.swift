@@ -7,18 +7,18 @@ struct OnboardingRootView: View {
     var body: some View {
         let size = app.onboardingCardSize
         ZStack {
-            GlassCardBackground(cornerRadius: 14, frosted: true)
-            Group {
-                if app.phase == .tour {
-                    TourView()
-                } else {
-                    OnboardingFlowView()
-                }
+            if app.phase == .tour {
+                SetupCardBackground(cornerRadius: SetupCardBackground.radius)
+                TourView()
+                    .clipShape(RoundedRectangle(cornerRadius: SetupCardBackground.radius, style: .continuous))
+                    .environment(\.lightSurface, true)
+            } else {
+                SetupCardBackground(cornerRadius: SetupCardBackground.radius)
+                OnboardingFlowView()
+                    .clipShape(RoundedRectangle(cornerRadius: SetupCardBackground.radius, style: .continuous))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(width: size.width, height: size.height)
-        .environment(\.candyGlass, true)
         .scaleEffect(app.onboardingFlyAway ? 0.12 : 1, anchor: .center)
         .offset(y: app.onboardingFlyAway ? -WindowRegistry.onboardingSize.height * 0.62 : 0)
         .opacity(app.onboardingFlyAway ? 0 : 1)
@@ -36,8 +36,6 @@ struct OnboardingFlowView: View {
         ZStack {
             switch app.onboardingStep {
             case .welcome: WelcomeStep().transition(.stepTransition)
-            case .source: SourceStep().transition(.stepTransition)
-            case .style: StyleStep().transition(.stepTransition)
             case .hello: HelloStep().transition(.stepTransition)
             }
         }
@@ -54,30 +52,115 @@ extension AnyTransition {
     }
 }
 
-private struct StepTitle: View {
-    let title: String
-    let subtitle: String
-    var titleSize: CGFloat = 21
+// MARK: - Setup card look (light, frosted, pastel glow)
+
+/// Light frosted card with a pink → lavender → blue glow across the top that fades to near-white.
+struct SetupCardBackground: View {
+    static let radius: CGFloat = 34
+    var cornerRadius: CGFloat = radius
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text(title)
-                .font(.system(size: titleSize, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            OutsideShadow(shape: shape, color: .black.opacity(0.35), radius: 30, y: 18)
+            BehindWindowBlur(cornerRadius: cornerRadius, material: .popover, appearance: .aqua)
+            // Milky base: lets a hint of what's behind through, reads as white.
+            shape.fill(LinearGradient(colors: [Color(hex: 0xF4F1F8).opacity(0.80), Color(hex: 0xF3F1F5).opacity(0.94)],
+                                      startPoint: .top, endPoint: .bottom))
+            // The pastel glow, strongest at the top, gone by the lower third.
+            GeometryReader { g in
+                let w = g.size.width, h = g.size.height
+                ZStack {
+                    Ellipse().fill(Color(hex: 0xF5A3CF)).frame(width: w * 0.85, height: h * 0.75).offset(x: -w * 0.34, y: -h * 0.30)
+                    Ellipse().fill(Color(hex: 0xB49BEE)).frame(width: w * 0.85, height: h * 0.70).offset(x: 0, y: -h * 0.36)
+                    Ellipse().fill(Color(hex: 0x9EC2F4)).frame(width: w * 0.80, height: h * 0.70).offset(x: w * 0.38, y: -h * 0.32)
+                }
+                .frame(width: w, height: h)
+                .blur(radius: 46)
+                .opacity(0.82)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.55), location: 0.38),
+                                             .init(color: .clear, location: 0.72)], startPoint: .top, endPoint: .bottom))
+            }
+            .clipShape(shape)
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.35)], startPoint: .top, endPoint: .bottom),
+                               lineWidth: 1)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The wide white button on the setup card ("Let's go").
+struct SetupButtonStyle: ButtonStyle {
+    var width: CGFloat = 270
+
+    func makeBody(configuration: Configuration) -> some View {
+        SetupButton(configuration: configuration, width: width)
+    }
+
+    private struct SetupButton: View {
+        let configuration: Configuration
+        let width: CGFloat
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 15.5, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x16141C).opacity(isEnabled ? 1 : 0.35))
+                .frame(width: width, height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(Color.white.opacity(isEnabled ? 1 : 0.55))
+                        .shadow(color: .black.opacity(isEnabled ? (hovering ? 0.12 : 0.07) : 0.02), radius: hovering && isEnabled ? 10 : 6, y: 2)
+                )
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
+                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.15), value: hovering)
+                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
         }
     }
 }
 
-private struct BackLink: View {
-    let action: () -> Void
+/// The app icon floating at the top of the setup card.
+private struct SetupAppIcon: View {
+    var size: CGFloat = 92
     var body: some View {
-        TextLinkButton(title: "Back", systemImage: "chevron.left", fontSize: 13.5, action: action)
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .shadow(color: Color(hex: 0x3B2A6B).opacity(0.22), radius: 14, y: 8)
+    }
+}
+
+private struct SetupText: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(spacing: 9) {
+            Text(title)
+                .font(.system(size: 25, weight: .bold))
+                .foregroundStyle(Color(hex: 0x16141C))
+            Text(subtitle)
+                .font(.system(size: 15))
+                .foregroundStyle(Color(hex: 0x6D6977))
+                .multilineTextAlignment(.center)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 32)
+    }
+}
+
+private struct SetupCaption: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color(hex: 0x6D6977).opacity(0.85))
     }
 }
 
@@ -86,154 +169,31 @@ private struct WelcomeStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepTitle(title: "Welcome to \(Brand.name).", subtitle: "A tiny AI buddy that lives on your Mac.")
-                .padding(.top, 70)
-            HeroTriangle(size: 34, glowRadius: 44)
-                .frame(height: 90)
-                .padding(.top, 10)
+            SetupAppIcon()
+                .padding(.top, 44)
+            SetupText(title: "Welcome to \(Brand.name)", subtitle: "A tiny AI buddy that lives in your notch.")
+                .padding(.top, 26)
             Spacer(minLength: 0)
-            Button {
-                app.signIn()
-            } label: {
-                HStack(spacing: 8) {
-                    if app.signingIn {
-                        ProgressView().controlSize(.small).tint(.black)
-                    }
-                    Text(app.signingIn ? "Signing in…" : "Sign in with Google")
-                }
-            }
-            .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16.5, horizontalPadding: 24))
-            .disabled(app.signingIn)
-            .padding(.bottom, 44)
-        }
-    }
-}
-
-private struct SourceStep: View {
-    private var app: AppState { AppState.shared }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                BackLink { app.onboardingBack() }
-                Spacer()
-            }
-            .padding(.leading, 28)
-            .padding(.top, 34)
-
-            StepTitle(title: "How'd you find this?", subtitle: "We're a tiny team, and knowing where you heard about us helps a ton.")
-                .padding(.horizontal, 36)
-                .padding(.top, 18)
-
-            VStack(spacing: 9) {
-                ForEach(SourceKind.rows, id: \.self) { row in
-                    HStack(spacing: 8) {
-                        ForEach(row) { kind in
-                            SourceChip(kind: kind, selected: app.selectedSource == kind) {
-                                app.pickSource(kind)
-                            }
+            Group {
+                if Features.accounts {
+                    Button {
+                        app.signIn()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if app.signingIn { ProgressView().controlSize(.small) }
+                            Text(app.signingIn ? "Signing in…" : "Sign in with Google")
                         }
                     }
+                    .disabled(app.signingIn)
+                } else {
+                    Button("Let\u{2019}s go") { app.onboardingStep = .hello }
                 }
             }
-            .padding(.top, 22)
-            Spacer(minLength: 0)
+            .buttonStyle(SetupButtonStyle())
+            SetupCaption(text: "Takes about a minute")
+                .padding(.top, 14)
+                .padding(.bottom, 34)
         }
-    }
-}
-
-private struct SourceChip: View {
-    let kind: SourceKind
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                SourceIcon(kind: kind, size: 18)
-                Text(kind.rawValue)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(.horizontal, 13)
-            .frame(height: 35)
-            .background(
-                Capsule()
-                    .fill(selected ? Color(hex: 0x2E3550) : Color(hex: 0x1E1F26).opacity(hovering ? 1 : 0.85))
-                    .brightness(hovering ? 0.04 : 0)
-            )
-            .overlay(Capsule().strokeBorder(selected ? Color(hex: 0xC4D6FB) : Color.white.opacity(0.09), lineWidth: selected ? 1.5 : 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
-}
-
-private struct StyleStep: View {
-    @Bindable private var app = AppState.shared
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                BackLink { app.onboardingBack() }
-                Spacer()
-            }
-            .padding(.leading, 28)
-            .padding(.top, 34)
-
-            StepTitle(title: "Pick the style you like", subtitle: "Choose a look.")
-                .padding(.top, 18)
-
-            HStack(spacing: 14) {
-                styleCard(.dreamyCloud, title: "Dreamy Cloud") {
-                    ZStack {
-                        CloudMascot(palette: .blue, width: 70, glow: false).offset(x: -46, y: 6)
-                        CloudMascot(palette: .green, width: 70, glow: false).offset(x: 46, y: 6)
-                        CloudMascot(palette: .coral, width: 82, glow: false).offset(y: -4)
-                    }
-                }
-                styleCard(.puffPals, title: "Puff Pals") {
-                    ZStack {
-                        PuffPal(color: Color(hex: 0xF6D9C6), tuft: Color(hex: 0x4FA3D9), size: 54).offset(x: -46, y: 6)
-                        PuffPal(color: Color(hex: 0xF6D9C6), tuft: Color(hex: 0x3BBF8A), size: 54).offset(x: 46, y: 6)
-                        PuffPal(color: Color(hex: 0xF8DCC8), tuft: Color(hex: 0xF2B940), size: 64).offset(y: -2)
-                    }
-                }
-            }
-            .padding(.top, 26)
-            .padding(.horizontal, 26)
-
-            Spacer(minLength: 0)
-            Button("Continue") { app.onboardingStep = .hello }
-                .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16, horizontalPadding: 24))
-                .padding(.bottom, 40)
-        }
-    }
-
-    private func styleCard<Art: View>(_ style: CharacterStyle, title: String, @ViewBuilder art: () -> Art) -> some View {
-        let selected = app.characterStyle == style
-        return Button { app.characterStyle = style } label: {
-            VStack(spacing: 0) {
-                art()
-                    .frame(height: 120)
-                    .padding(.top, 34)
-                Spacer(minLength: 0)
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.bottom, 26)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 208)
-            .background(SelectionTileBackground(selected: selected, cornerRadius: 16))
-            .overlay(alignment: .topTrailing) {
-                if selected { CheckBadge(size: 22).padding(9) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -242,15 +202,18 @@ private struct HelloStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepTitle(title: "Hi, \(DemoData.firstName).", subtitle: "I'm \(Brand.name).")
-                .padding(.top, 70)
-            HeroTriangle(size: 40, glowRadius: 70)
-                .frame(height: 160)
-                .padding(.top, 42)
+            CloudMascot(palette: .blue, width: 116, bob: true)
+                .frame(height: 96)
+                .padding(.top, 40)
+            SetupText(title: Features.accounts ? "Hi, \(DemoData.firstName)." : "Hi there.",
+                      subtitle: "I'm \(Brand.name). Let me move into your notch.")
+                .padding(.top, 26)
             Spacer(minLength: 0)
             Button("Give me a home") { app.giveMeAHome() }
-                .buttonStyle(CandyButtonStyle(height: 40, fontSize: 16, horizontalPadding: 24))
-                .padding(.bottom, 42)
+                .buttonStyle(SetupButtonStyle())
+            SetupCaption(text: "Next: a few quick permissions")
+                .padding(.top, 14)
+                .padding(.bottom, 34)
         }
     }
 }

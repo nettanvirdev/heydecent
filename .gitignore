@@ -15,3 +15,7 @@ obj/
 
 # Rust (apps/heydecent-windows)
 target/
+.claude/worktrees/
+
+# Local build products
+.build-dd/

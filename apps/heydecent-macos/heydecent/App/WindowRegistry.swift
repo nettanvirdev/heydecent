@@ -50,6 +50,12 @@ enum NotchLayout {
     static let canvasWidth: CGFloat = 1000
     static let homeBody = CGSize(width: 874, height: 560)
     static let earRadius: CGFloat = 6
+    /// The setup cards that drop out of the notch (welcome home, permissions, all set).
+    static let setupCardSize = CGSize(width: 470, height: 214)
+    /// Text mode: the close/speaker row beside the notch, then the field clear of the notch's bottom edge.
+    static func textModeHeight(_ notch: CGFloat) -> CGFloat { max(100, notch + 8 + 40 + 16) }
+    /// The hover panel: Buddies and their files, or (without Buddies) recent questions.
+    static var peekSize: CGSize { Features.buddies ? CGSize(width: 440, height: 477) : CGSize(width: 420, height: 330) }
 
     static func shapeSize(_ app: AppState, _ m: NotchMetrics) -> CGSize {
         let n = m.size
@@ -58,13 +64,10 @@ enum NotchLayout {
             if app.voice != .idle { return CGSize(width: n.width + 158, height: n.height) }
             if app.phase == .main, app.unreadCount > 0 { return CGSize(width: n.width + 70, height: n.height) }
             return n
-        case .card(let card):
-            switch card {
-            case .showAround: return CGSize(width: 460, height: 166)
-            default: return CGSize(width: 420, height: 202)
-            }
-        case .textMode: return CGSize(width: 406, height: max(93, n.height + 60))
-        case .peek: return CGSize(width: 440, height: 477)
+        case .card:
+            return setupCardSize
+        case .textMode: return CGSize(width: 406, height: textModeHeight(n.height))
+        case .peek: return peekSize
         case .home: return CGSize(width: homeBody.width, height: n.height + homeBody.height)
         }
     }
@@ -88,7 +91,6 @@ final class WindowRegistry {
     private var overlayPanel: FloatingPanel!
     private var topRightPanel: FloatingPanel!
     private var onboardingPanel: FloatingPanel!
-    private var introPanel: FloatingPanel!
     private var helperPanel: FloatingPanel!
     private var timer: Timer?
     private var hoverStart: TimeInterval?
@@ -98,10 +100,12 @@ final class WindowRegistry {
 
     static let topRightSize = CGSize(width: 340, height: 760)
     static let onboardingSize = CGSize(width: 900, height: 760)
-    static let introSize = CGSize(width: 380, height: 280)
     static let helperSize = CGSize(width: 440, height: 160)
 
     private var screenFrame: NSRect { metrics.screen.frame }
+
+    /// The cursor/drawing overlay. Screenshots for the brain leave it out (it would see its own bubble).
+    var overlayWindowID: CGWindowID { CGWindowID(overlayPanel?.windowNumber ?? 0) }
 
     func setUp() {
         metrics = NotchMetrics.current()
@@ -136,9 +140,6 @@ final class WindowRegistry {
         let visible = metrics.screen.visibleFrame
         onboardingPanel.setFrame(NSRect(x: visible.midX - ob.width / 2, y: visible.midY - ob.height / 2 + 10, width: ob.width, height: ob.height), display: true)
 
-        // Founder intro card
-        introPanel = FloatingPanel(frame: NSRect(origin: .zero, size: Self.introSize), level: .statusBar)
-        introPanel.contentView = host(IntroVideoView())
 
         // "Drag me into the list" helper
         helperPanel = FloatingPanel(frame: NSRect(origin: .zero, size: Self.helperSize), level: NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2))
@@ -178,7 +179,7 @@ final class WindowRegistry {
     }
 
     func applySharing(_ visible: Bool) {
-        for panel in [notchPanel, overlayPanel, topRightPanel, onboardingPanel, introPanel, helperPanel] {
+        for panel in [notchPanel, overlayPanel, topRightPanel, onboardingPanel, helperPanel] {
             panel?.sharingType = visible ? .readOnly : .none
         }
     }
@@ -196,41 +197,6 @@ final class WindowRegistry {
 
     func hideOnboarding() {
         onboardingPanel.orderOut(nil)
-    }
-
-    func showIntro() {
-        introPanel.setFrame(NSRect(origin: introTargetOrigin(), size: Self.introSize), display: true)
-        introPanel.orderFrontRegardless()
-    }
-
-    /// The intro card rides along just below-right of the pointer, under the companion cursor.
-    private func introTargetOrigin() -> CGPoint {
-        let mouse = NSEvent.mouseLocation
-        let s = Self.introSize
-        // Top-left corner = where the companion cursor normally sits (pointer + follow offset).
-        let offset = CursorModel.shared.followOffset
-        var origin = CGPoint(x: mouse.x + offset.x, y: mouse.y - offset.y - s.height)
-        let v = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame ?? metrics.screen.visibleFrame
-        origin.x = min(max(v.minX + 12, origin.x), v.maxX - s.width - 12)
-        origin.y = min(max(v.minY + 12, origin.y), v.maxY - s.height - 12)
-        return origin
-    }
-
-    private func followCursorWithIntro() {
-        guard introPanel.isVisible else { return }
-        // Hold still once the pointer reaches the card so Skip stays clickable.
-        if introPanel.frame.insetBy(dx: 0, dy: 26).offsetBy(dx: 0, dy: -13).contains(NSEvent.mouseLocation) { return }
-        let target = introTargetOrigin()
-        let current = introPanel.frame.origin
-        let k: CGFloat = 0.2
-        let next = CGPoint(x: current.x + (target.x - current.x) * k, y: current.y + (target.y - current.y) * k)
-        if abs(next.x - current.x) > 0.3 || abs(next.y - current.y) > 0.3 {
-            introPanel.setFrameOrigin(next)
-        }
-    }
-
-    func hideIntro() {
-        introPanel.orderOut(nil)
     }
 
     func showAccessibilityHelper(attempt: Int = 0) {
@@ -311,6 +277,9 @@ final class WindowRegistry {
         CGPoint(x: p.x - screenFrame.minX, y: screenFrame.maxY - p.y)
     }
 
+    /// A global AppKit point in the cursor overlay's coordinates (top-left origin).
+    func overlayLocal(_ p: CGPoint) -> CGPoint { toOverlay(p) }
+
     private func notchHitRectGlobal() -> NSRect {
         let r = NotchLayout.hitRect(AppState.shared, metrics)
         let f = notchPanel.frame
@@ -362,7 +331,12 @@ final class WindowRegistry {
             CursorModel.shared.update(mouse: toOverlay(mouse))
         }
 
-        followCursorWithIntro()
+        // Over an open notch panel (peek, Settings, text box) the real pointer is enough.
+        let overNotch = app.notchMode != .idle && notchHitRectGlobal().contains(mouse)
+        if CursorModel.shared.overNotch != overNotch {
+            withAnimation(.easeOut(duration: 0.15)) { CursorModel.shared.overNotch = overNotch }
+        }
+
         updatePeek(mouse: mouse)
         app.tick()
     }
@@ -402,9 +376,33 @@ final class WindowRegistry {
                     app.closePeek()
                 }
             }
+        case .home:
+            hoverStart = nil
+            // Conversations fold back into the notch once the pointer leaves; Settings stays open
+            // (you may be copying something from another app to paste in).
+            guard collapsesOnLeave(app) else { leaveStart = nil; return }
+            if notchHitRectGlobal().insetBy(dx: -14, dy: -14).contains(mouse) {
+                leaveStart = nil
+            } else {
+                if leaveStart == nil { leaveStart = now }
+                if let s = leaveStart, now - s > 0.6 {
+                    leaveStart = nil
+                    app.closeHome()
+                }
+            }
         default:
             hoverStart = nil
             leaveStart = nil
+        }
+    }
+
+    /// The Home window folds away on its own only for conversations, and never with a dialog up.
+    private func collapsesOnLeave(_ app: AppState) -> Bool {
+        guard app.modal == nil else { return false }
+        switch app.homeRoute {
+        case .settings: return false
+        case .agent: return Features.buddies   // without Buddies this shows Settings
+        case .chat, .session: return true
         }
     }
 
@@ -413,10 +411,23 @@ final class WindowRegistry {
         let mouse = NSEvent.mouseLocation
         guard !notchHitRectGlobal().contains(mouse) else { return }
         switch app.notchMode {
-        case .home: app.closeHome()
+        // Settings stays open while you work in other apps (to copy something, say) and closes
+        // with ✕ or Esc; conversations close like the peek.
+        case .home: if collapsesOnLeave(app) { app.closeHome() }
         case .textMode: app.closeTextMode()
         case .peek: app.closePeek()
         default: break
         }
+    }
+}
+
+extension NSOpenPanel {
+    /// Runs the picker above HeyDecent's floating panels (Settings, the notch, the cursor overlay),
+    /// which otherwise sit on top of it and swallow the clicks.
+    @MainActor
+    func runAboveHeyDecent() -> NSApplication.ModalResponse {
+        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 5)
+        NSApp.activate(ignoringOtherApps: true)
+        return runModal()
     }
 }

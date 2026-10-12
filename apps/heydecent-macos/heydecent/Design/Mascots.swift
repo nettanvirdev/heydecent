@@ -226,27 +226,86 @@ struct AgentAvatar: View {
 // MARK: - Logo
 
 /// Brand mark: a little zig-zag wave with a caret.
-nonisolated struct BrandLogoShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let w = r.width, h = r.height
-        p.move(to: CGPoint(x: r.minX, y: r.minY + h * 0.62))
-        p.addLine(to: CGPoint(x: r.minX + w * 0.24, y: r.minY + h * 0.22))
-        p.addLine(to: CGPoint(x: r.minX + w * 0.52, y: r.minY + h * 0.82))
-        p.addLine(to: CGPoint(x: r.minX + w * 0.70, y: r.minY + h * 0.82))
-        p.move(to: CGPoint(x: r.minX + w * 0.66, y: r.minY + h * 0.42))
-        p.addLine(to: CGPoint(x: r.minX + w * 0.83, y: r.minY + h * 0.14))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + h * 0.42))
-        return p
+/// The HeyDecent bird as a one-color mark (white by default), with the eye cut out.
+struct BrandLogo: View {
+    var size: CGFloat = 22
+    var color: Color = .white
+
+    var body: some View {
+        ZStack {
+            BirdMarkShape().fill(color)
+            BirdEyeShape().fill(Color.black).blendMode(.destinationOut)
+        }
+        .compositingGroup()
+        .frame(width: size * BirdMarkShape.aspect, height: size)
     }
 }
 
-struct BrandLogo: View {
-    var size: CGFloat = 22
-    var body: some View {
-        BrandLogoShape()
-            .stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: size * 0.12, lineCap: .round, lineJoin: .round))
-            .frame(width: size * 1.3, height: size * 0.8)
+/// The bird from the app icon (drawn in its 256-px source space), as one silhouette:
+/// crown tufts, round body and beak. See apps/docs/assets/render-bird-icon.swift.
+nonisolated struct BirdMarkShape: Shape {
+    /// Bounds of the bird in the source space.
+    static let bounds = CGRect(x: 35.9, y: 5.6, width: 210.1, height: 226)
+    static var aspect: CGFloat { bounds.width / bounds.height }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.addPath(Self.smooth(Self.tuftLeft))
+        p.addPath(Self.smooth(Self.tuftRight))
+        p.addEllipse(in: CGRect(x: 123.5 - 87.6, y: 144 - 87.6, width: 175.2, height: 175.2))
+        p.addPath(Self.smooth(Self.beak))
+        return p.applying(Self.fit(r))
+    }
+
+    static func fit(_ r: CGRect) -> CGAffineTransform {
+        let k = min(r.width / bounds.width, r.height / bounds.height)
+        let dx = r.midX - bounds.midX * k, dy = r.midY - bounds.midY * k
+        return CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: dx, ty: dy)
+    }
+
+    /// Smooth closed path through points (Catmull-Rom → cubic Béziers).
+    static func smooth(_ pts: [CGPoint]) -> Path {
+        var p = Path()
+        let n = pts.count
+        p.move(to: pts[0])
+        for i in 0..<n {
+            let p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n]
+            p.addCurve(to: p2,
+                       control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                       control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    static let tuftLeft: [CGPoint] = [
+        CGPoint(x: 130.6, y: 5.6), CGPoint(x: 122.6, y: 8.4), CGPoint(x: 113.9, y: 12.5), CGPoint(x: 106.8, y: 18.5),
+        CGPoint(x: 101.3, y: 26.5), CGPoint(x: 98.4, y: 34.5), CGPoint(x: 97.6, y: 42.5), CGPoint(x: 98.2, y: 50.5),
+        CGPoint(x: 100.4, y: 58.5), CGPoint(x: 104, y: 72), CGPoint(x: 116, y: 80), CGPoint(x: 127.4, y: 70),
+        CGPoint(x: 127.2, y: 50), CGPoint(x: 126.3, y: 36), CGPoint(x: 126.7, y: 24), CGPoint(x: 128.3, y: 13),
+    ]
+    static let tuftRight: [CGPoint] = [
+        CGPoint(x: 177.3, y: 25.4), CGPoint(x: 172.3, y: 28.5), CGPoint(x: 167.2, y: 32.5), CGPoint(x: 161.2, y: 38.5),
+        CGPoint(x: 157.1, y: 44.5), CGPoint(x: 154.1, y: 50.5), CGPoint(x: 151.7, y: 56.5), CGPoint(x: 149, y: 76),
+        CGPoint(x: 137, y: 78), CGPoint(x: 131.2, y: 58), CGPoint(x: 131.5, y: 48.5), CGPoint(x: 134.7, y: 42.5),
+        CGPoint(x: 139.6, y: 36.5), CGPoint(x: 144.6, y: 32.5), CGPoint(x: 150.9, y: 28.5), CGPoint(x: 158, y: 25.6),
+        CGPoint(x: 167.5, y: 23.6),
+    ]
+    static let beak: [CGPoint] = [
+        CGPoint(x: 203.5, y: 136.6), CGPoint(x: 214, y: 137.3), CGPoint(x: 222.1, y: 138.5), CGPoint(x: 229.1, y: 140.5),
+        CGPoint(x: 235.0, y: 142.5), CGPoint(x: 239.0, y: 144.5), CGPoint(x: 242.1, y: 146.5), CGPoint(x: 244.6, y: 148.6),
+        CGPoint(x: 246.0, y: 151.5), CGPoint(x: 245.4, y: 154.6), CGPoint(x: 243.4, y: 156.6), CGPoint(x: 240.3, y: 158.5),
+        CGPoint(x: 237.1, y: 160.5), CGPoint(x: 232.1, y: 162.5), CGPoint(x: 226.1, y: 164.5), CGPoint(x: 217.1, y: 166.3),
+        CGPoint(x: 204.5, y: 167.2), CGPoint(x: 203.8, y: 162.5), CGPoint(x: 206.4, y: 156.5), CGPoint(x: 207.2, y: 151.5),
+        CGPoint(x: 206.4, y: 145.5), CGPoint(x: 204.6, y: 140.5),
+    ]
+}
+
+/// The bird's eye, cut out of the mark.
+nonisolated struct BirdEyeShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path(ellipseIn: CGRect(x: 163.8 - 18.3, y: 124.1 - 18.3, width: 36.6, height: 36.6))
+            .applying(BirdMarkShape.fit(r))
     }
 }
 

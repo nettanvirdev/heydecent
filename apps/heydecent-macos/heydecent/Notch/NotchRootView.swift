@@ -126,17 +126,17 @@ private struct NotchBody: View {
         let ear = NotchLayout.earRadius
         switch mode {
         case .card(let card):
-            let s = card == .showAround ? CGSize(width: 460, height: 166) : CGSize(width: 420, height: 202)
+            let s = NotchLayout.setupCardSize
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
         case .textMode:
             TextModeView(notchHeight: metrics.size.height)
-                .frame(width: 406, height: max(93, metrics.size.height + 60), alignment: .top)
+                .frame(width: 406, height: NotchLayout.textModeHeight(metrics.size.height), alignment: .top)
                 .padding(.horizontal, ear)
         case .peek:
             PeekView()
-                .frame(width: 440, height: 477, alignment: .top)
+                .frame(width: NotchLayout.peekSize.width, height: NotchLayout.peekSize.height, alignment: .top)
                 .padding(.horizontal, ear)
         default:
             EmptyView()
@@ -156,7 +156,8 @@ private struct NotchBody: View {
                         .init(color: Color(hex: 0x1D1D1D), location: 0.24),
                         .init(color: Color(hex: 0x1F1F1F), location: 1),
                     ], startPoint: .top, endPoint: .bottom))
-                    .opacity(app.notchMode == .peek ? 1 : 0)
+                    // Without Buddies the peek is pure black like the setup cards.
+                    .opacity(app.notchMode == .peek && Features.buddies ? 1 : 0)
             )
     }
 
@@ -168,19 +169,19 @@ private struct NotchBody: View {
             IdleNotchContent(metrics: metrics)
                 .frame(width: size.width, height: size.height)
         case .card(let card):
-            let s = card == .showAround ? CGSize(width: 460, height: 166) : CGSize(width: 420, height: 202)
+            let s = NotchLayout.setupCardSize
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
                 .transition(.notchContent)
         case .textMode:
             TextModeView(notchHeight: metrics.size.height)
-                .frame(width: 406, height: max(93, metrics.size.height + 60), alignment: .top)
+                .frame(width: 406, height: NotchLayout.textModeHeight(metrics.size.height), alignment: .top)
                 .padding(.horizontal, ear)
                 .transition(.notchContent)
         case .peek:
             PeekView()
-                .frame(width: 440, height: 477, alignment: .top)
+                .frame(width: NotchLayout.peekSize.width, height: NotchLayout.peekSize.height, alignment: .top)
                 .padding(.horizontal, ear)
                 .transition(.notchContent)
         case .home:
@@ -315,32 +316,93 @@ private struct NotchCardView: View {
     let notchHeight: CGFloat
     private var app: AppState { AppState.shared }
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                switch card {
-                case .liveInNotch:
-                    cardBody(title: "I live in your notch now.", subtitle: "Need permissions to get started.", button: "Let's start", topPadding: 58) {
-                        app.letsStart()
-                    }
-                case .permission(let step):
-                    VStack(spacing: 0) {
-                        SegmentedProgress(count: 3, filled: step.rawValue + 1)
-                            .padding(.top, notchHeight + 16)
-                        permissionBody(step)
-                    }
-                case .allSet:
-                    cardBody(title: "All set.", subtitle: "Turn your sound on and tap the button below.", button: "Meet \(Brand.name)", topPadding: 58) {
-                        app.meet()
-                    }
-                case .showAround:
-                    cardBody(title: "Okay, let me show you around", subtitle: "I'm sorry my CEO yaps so much.", button: "Show me", icon: "play.fill", topPadding: 42) {
-                        app.showMeAround()
-                    }
-                }
-                Spacer(minLength: 0)
+    /// What each setup card says and how it looks.
+    private struct Look {
+        var label: String
+        var title: String
+        var subtitle: String
+        var symbol: String
+        var accent: Color
+        var progress: CGFloat
+        var button: String
+        var action: () -> Void
+    }
+
+    private var look: Look {
+        switch card {
+        case .liveInNotch:
+            return Look(label: "WELCOME HOME", title: "I live in your notch now.",
+                        subtitle: "Three quick permissions and we're set.",
+                        symbol: "house.fill", accent: Color(hex: 0xB49BEE), progress: 0,
+                        button: "Let's start", action: { app.letsStart() })
+        case .permission(let step):
+            let opened = app.permissionOpened.contains(step)
+            switch step {
+            case .microphone:
+                return Look(label: "STEP 1 OF 3 · MICROPHONE", title: "I need to hear you.",
+                            subtitle: "Allow the microphone so I can listen while you hold the keys.",
+                            symbol: "mic.fill", accent: Color(hex: 0xF7B955), progress: 1.0 / 3,
+                            button: opened ? "Continue" : "Allow", action: { app.permissionAction(.microphone) })
+            case .accessibility:
+                return Look(label: "STEP 2 OF 3 · ACCESSIBILITY", title: "Let my shortcuts work everywhere.",
+                            subtitle: "Drag me into the Accessibility list in System Settings.",
+                            symbol: "accessibility", accent: Color(hex: 0xF58DC4), progress: 2.0 / 3,
+                            button: opened ? "Continue" : "Open", action: { app.permissionAction(.accessibility) })
+            case .screen:
+                return Look(label: "STEP 3 OF 3 · SCREEN", title: "Let me see your screen.",
+                            subtitle: "So I can point at things and draw on it for you.",
+                            symbol: "rectangle.dashed", accent: Color(hex: 0x7FB2FF), progress: 1,
+                            button: opened ? "Continue" : "Open", action: { app.permissionAction(.screen) })
             }
-            .frame(maxWidth: .infinity)
+        case .allSet:
+            return Look(label: "ALL SET", title: "You're all set.",
+                        subtitle: "Turn your sound on. I'll show you around.",
+                        symbol: "checkmark", accent: Color(hex: 0x7EE0A6), progress: 1,
+                        button: "Meet \(Brand.name)", action: { app.meet() })
+        }
+    }
+
+    var body: some View {
+        let look = look
+        ZStack(alignment: .topLeading) {
+            EdgeGlow(color: look.accent)
+
+            // Ring sits top-left, beside the hardware notch.
+            StepRing(symbol: look.symbol, accent: look.accent, progress: look.progress)
+                .padding(.leading, 26)
+                .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                Text(look.label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(Color.white.opacity(0.5))
+                HStack(alignment: .bottom, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(look.title)
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Text(look.subtitle)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.58))
+                            .lineSpacing(1.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 270, alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
+                    Button(look.button, action: look.action)
+                        .buttonStyle(NotchPillButtonStyle())
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, 26)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .id(card)
+            .transition(.opacity.combined(with: .offset(y: 6)))
 
             if showsControls {
                 HStack(spacing: 12) {
@@ -350,7 +412,7 @@ private struct NotchCardView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Color.white.opacity(0.55))
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
@@ -362,17 +424,18 @@ private struct NotchCardView: View {
                     Button(action: skip) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Color.white.opacity(0.55))
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.top, 8)
+                .padding(.top, 10)
                 .padding(.trailing, 22)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: card)
     }
 
     private var showsControls: Bool {
@@ -387,56 +450,6 @@ private struct NotchCardView: View {
         case .permission(let step): app.skipPermission(step)
         case .allSet: app.meet()
         default: break
-        }
-    }
-
-    @ViewBuilder
-    private func permissionBody(_ step: PermissionStep) -> some View {
-        let opened = app.permissionOpened.contains(step)
-        switch step {
-        case .microphone:
-            texts(title: "I need to hear you.", subtitle: "Allow microphone access so I can listen while you hold the keys.", top: 14)
-            Button(opened ? "Continue" : "Allow") { app.permissionAction(.microphone) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        case .accessibility:
-            texts(title: "I need accessibility permissions.", subtitle: "Drag me into the Accessibility list.", top: 14)
-            Button(opened ? "Continue" : "Open") { app.permissionAction(.accessibility) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        case .screen:
-            texts(title: "Let me see your screen.", subtitle: "So I can point at things and draw on it for you.", top: 14)
-            Button(opened ? "Continue" : "Open") { app.permissionAction(.screen) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        }
-    }
-
-    private func texts(title: String, subtitle: String, top: CGFloat) -> some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.top, top)
-        .padding(.horizontal, 30)
-    }
-
-    private func cardBody(title: String, subtitle: String, button: String, icon: String? = nil, topPadding: CGFloat, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            texts(title: title, subtitle: subtitle, top: topPadding)
-            Button(action: action) {
-                HStack(spacing: 6) {
-                    if let icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)) }
-                    Text(button)
-                }
-            }
-            .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 24))
-            .padding(.top, 20)
         }
     }
 }

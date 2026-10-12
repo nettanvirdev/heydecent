@@ -17,11 +17,12 @@ The macOS app in this repo (`apps/heydecent-macos/`, SwiftUI + AppKit; open `hey
 | 7 | [07-state-and-flows.md](07-state-and-flows.md) | The full state model, every flow step by step, hotkey logic, timings |
 | 8 | [08-demo-data-and-copy.md](08-demo-data-and-copy.md) | All demo data and every string of UI copy |
 | 9 | [09-windows-port-guide.md](09-windows-port-guide.md) | **How to build it on Windows**: stack choice, window types, hotkeys, permissions, API mapping, project layout, build order, QA checklist |
+| 10 | [10-brain-and-providers.md](10-brain-and-providers.md) | **The real brain**: provider contracts (brain / voice / ears), keys in the keychain, the voice-turn pipeline, reply + pointing format, model settings, mocks, latency, QA hooks |
 | — | [heydecent-teardown.md](heydecent-teardown.md) | Original teardown of the product this was modelled on (flow notes from the captures) |
 
 ## Folders
 
-- `assets/` — the app icon (`app-icon-1024.png`) and the script that draws it (`render-app-icon.swift`, CoreGraphics; port the drawing steps to any 2D API).
+- `assets/` — the app icon (`app-icon-1024.png`: the bird shared with the Windows app, on a white rounded square) and the script that draws it (`render-bird-icon.swift`, CoreGraphics vectors; port the drawing steps to any 2D API).
 - `reference/original/` — the original product captures (downscaled). `detail_*.jpg` are full-resolution crops of specific parts (notch, buttons, toast, sidebar, etc.). `video_*.jpg` are frames from the notch video. `photo_*.jpg` are phone photos.
 - `reference/clone/` — screenshots of this app, taken during QA and checked against the originals. Use these as the visual target; numbering follows the flow.
 

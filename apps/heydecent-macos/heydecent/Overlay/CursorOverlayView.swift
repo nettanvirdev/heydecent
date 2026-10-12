@@ -12,21 +12,40 @@ struct CursorOverlayView: View {
                 InkTrail(points: cursor.stroke, color: app.cursorColor.color)
             }
 
-            if let a = cursor.annotation {
-                AnnotationView(annotation: a, color: app.cursorColor.color)
+            ForEach(cursor.annotations) { a in
+                AnnotationView(annotation: a, color: a.color ?? app.cursorColor.color, showsNumber: cursor.showsNumbers && a.isStep)
                     .transition(.opacity)
             }
 
-            if !app.hideCursor, app.phase != .onboarding, !app.introVisible {
-                CompanionCursor(mode: cursor.mode, color: app.cursorColor.color)
+            if let pulse = cursor.clickPulse {
+                ClickPulse(color: app.cursorColor.color)
+                    .id(pulse.id)
+                    .position(pulse.point)
+            }
+
+            if !app.hideCursor, app.phase != .onboarding {
+                CompanionCursor(mode: cursor.mode, color: app.cursorColor.color, style: app.cursorStyle,
+                                scale: app.cursorSize.scale, custom: app.customCursorImage)
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
+                    .opacity(cursor.overNotch ? 0 : 1)
 
                 if cursor.bubbleVisible, !cursor.bubble.isEmpty {
-                    SpeechBubble(text: cursor.bubble)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 310, alignment: .topLeading)
-                        .offset(x: cursor.position.x + 10, y: cursor.position.y + 24)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)))
+                    GeometryReader { g in
+                        // Beside the cursor, on a side where it doesn't cover the drawings (or run off screen).
+                        let width: CGFloat = 310
+                        let drawn = cursor.annotations.filter { if case .spotlight = $0.mark { false } else { true } }
+                        let origin = MarkLayout.bubbleOrigin(cursor: cursor.position,
+                                                             size: MarkLayout.bubbleSize(cursor.bubble, width: width),
+                                                             avoiding: drawn.map(\.mark.bounds) + drawn.compactMap(\.labelRect),
+                                                             screen: g.size)
+                        let flip = origin.x + width / 2 < cursor.position.x
+                        SpeechBubble(text: cursor.bubble)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: width, alignment: flip ? .topTrailing : .topLeading)
+                            .offset(x: origin.x, y: origin.y)
+                            .animation(.easeOut(duration: 0.2), value: origin)
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: flip ? .topTrailing : .topLeading)))
+                    }
                 }
             }
         }
@@ -38,17 +57,18 @@ struct CursorOverlayView: View {
 struct CompanionCursor: View {
     let mode: CursorMode
     let color: Color
+    var style: CursorStyle = .classic
+    var scale: CGFloat = 1
+    var custom: NSImage?
 
     var body: some View {
         ZStack {
             switch mode {
             case .pointer:
-                PointerTriangle(cornerRadius: 2.5)
-                    .fill(color)
-                    .frame(width: 14, height: 16)
-                    .shadow(color: color.opacity(0.75), radius: 5)
+                CursorGlyph(style: style, color: color, scale: scale, custom: custom)
                     .transition(.scale.combined(with: .opacity))
-            case .listening:
+            // The wave stays on while the brain thinks, until the reply starts.
+            case .listening, .thinking:
                 TimelineView(.animation) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     HStack(spacing: 2) {
@@ -60,17 +80,7 @@ struct CompanionCursor: View {
                     .frame(height: 16)
                     .shadow(color: color.opacity(0.7), radius: 4)
                 }
-                .transition(.scale.combined(with: .opacity))
-            case .thinking:
-                TimelineView(.animation) { context in
-                    let t = context.date.timeIntervalSinceReferenceDate
-                    Circle()
-                        .trim(from: 0, to: 0.72)
-                        .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .frame(width: 13, height: 13)
-                        .rotationEffect(.radians(t * 7))
-                        .shadow(color: color.opacity(0.7), radius: 4)
-                }
+                .scaleEffect(scale)
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -124,68 +134,331 @@ nonisolated struct WobblyEllipse: Shape {
     }
 }
 
-nonisolated struct ArrowStroke: Shape {
+private struct AnnotationView: View {
+    let annotation: Annotation
+    let color: Color
+    let showsNumber: Bool
+
+    private var stroke: StrokeStyle { StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round) }
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .topLeading) {
+                shape(screen: g.size)
+                label(at: labelPosition(screen: g.size), screen: g.size)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func shape(screen: CGSize) -> some View {
+        let progress = annotation.progress
+        switch annotation.mark {
+        case .circle(let c, let r):
+            // Just the loop: the label pill names it (a flourish arrow here pointed at nothing once
+            // labels started moving out of each other's way).
+            WobblyEllipse()
+                .trim(from: 0, to: progress)
+                .stroke(color, style: stroke)
+                .shadow(color: color.opacity(0.7), radius: 5)
+                .frame(width: r.width * 2 + 16, height: r.height * 2 + 16)
+                .position(x: c.x, y: c.y)
+        case .box(let rect):
+            let box = rect.insetBy(dx: -8, dy: -8)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(color.opacity(0.10 * progress))
+                .frame(width: box.width, height: box.height)
+                .position(x: box.midX, y: box.midY)
+            WobblyRect()
+                .trim(from: 0, to: progress)
+                .stroke(color, style: stroke)
+                .shadow(color: color.opacity(0.7), radius: 5)
+                .frame(width: box.width, height: box.height)
+                .position(x: box.midX, y: box.midY)
+        case .underline(let from, let to):
+            ScreenPath { p in
+                let length = max(1, to.x - from.x)
+                let waves = max(2, Int(length / 46))
+                p.move(to: from)
+                for i in 1...waves {
+                    let x0 = from.x + length * CGFloat(i - 1) / CGFloat(waves)
+                    let x1 = from.x + length * CGFloat(i) / CGFloat(waves)
+                    let y = from.y + (to.y - from.y) * CGFloat(i) / CGFloat(waves)
+                    p.addQuadCurve(to: CGPoint(x: x1, y: y), control: CGPoint(x: (x0 + x1) / 2, y: y + (i.isMultiple(of: 2) ? -2.5 : 2.5)))
+                }
+            }
+            .trim(from: 0, to: progress)
+            .stroke(color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+            .shadow(color: color.opacity(0.7), radius: 5)
+        case .arrow(let from, let to):
+            ScreenPath { p in CurvedArrow.add(to: &p, from: from, to: to) }
+                .trim(from: 0, to: progress)
+                .stroke(color, style: stroke)
+                .shadow(color: color.opacity(0.7), radius: 5)
+        case .highlight(let rect):
+            // A marker swipe, left to right.
+            let band = rect.insetBy(dx: -4, dy: -2)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(color.opacity(0.32))
+                .frame(width: band.width * progress, height: band.height)
+                .position(x: band.minX + band.width * progress / 2, y: band.midY)
+        case .cross(let c, let size):
+            ScreenPath { p in
+                let h = size / 2
+                p.move(to: CGPoint(x: c.x - h, y: c.y - h)); p.addLine(to: CGPoint(x: c.x + h, y: c.y + h))
+                p.move(to: CGPoint(x: c.x + h, y: c.y - h)); p.addLine(to: CGPoint(x: c.x - h, y: c.y + h))
+            }
+            .trim(from: 0, to: progress)
+            .stroke(color, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+            .shadow(color: color.opacity(0.7), radius: 5)
+        case .check(let c, let size):
+            ScreenPath { p in
+                let h = size / 2
+                p.move(to: CGPoint(x: c.x - h, y: c.y))
+                p.addLine(to: CGPoint(x: c.x - h * 0.25, y: c.y + h * 0.7))
+                p.addLine(to: CGPoint(x: c.x + h, y: c.y - h * 0.8))
+            }
+            .trim(from: 0, to: progress)
+            .stroke(color, style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+            .shadow(color: color.opacity(0.7), radius: 5)
+        case .tap(let p):
+            TapRipple(color: color)
+                .opacity(progress)
+                .position(x: p.x, y: p.y)
+        case .spotlight(let rect):
+            let hole = rect.insetBy(dx: -10, dy: -10)
+            ScreenPath { p in
+                p.addRect(CGRect(x: -50, y: -50, width: 10_000, height: 10_000))
+                p.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14), style: .continuous)
+            }
+            .fill(Color.black.opacity(0.5 * progress), style: FillStyle(eoFill: true))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(color.opacity(0.9 * progress), lineWidth: 2)
+                .frame(width: hole.width, height: hole.height)
+                .position(x: hole.midX, y: hole.midY)
+        case .note:
+            EmptyView()
+        case .path(let points):
+            ScreenPath { p in SmoothPath.add(to: &p, points) }
+                .trim(from: 0, to: progress)
+                .stroke(color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+                .shadow(color: color.opacity(0.7), radius: 5)
+        }
+    }
+
+    /// Center of the label pill, kept on screen.
+    private func labelPosition(screen: CGSize) -> CGPoint {
+        if let placed = annotation.labelCenter { return placed }
+        let p: CGPoint
+        switch annotation.mark {
+        case .circle(let c, let r): p = CGPoint(x: c.x, y: c.y - r.height - 30)
+        case .box(let rect): p = CGPoint(x: rect.minX + labelHalfWidth, y: rect.minY - 28)
+        case .underline(let from, let to): p = CGPoint(x: (from.x + to.x) / 2, y: max(from.y, to.y) + 26)
+        case .arrow(let from, let to):
+            // At the tail, pushed away from the arrow's direction.
+            let dx = from.x - to.x, dy = from.y - to.y
+            let len = max(1, hypot(dx, dy))
+            p = CGPoint(x: from.x + dx / len * (labelHalfWidth + 6), y: from.y + dy / len * 22)
+        case .highlight(let rect): p = CGPoint(x: rect.minX + labelHalfWidth, y: rect.minY - 24)
+        case .spotlight(let rect): p = CGPoint(x: rect.minX + labelHalfWidth, y: rect.minY - 36)
+        case .cross(let c, let size), .check(let c, let size): p = CGPoint(x: c.x, y: c.y - size / 2 - 26)
+        case .tap(let pt): p = CGPoint(x: pt.x, y: pt.y - 40)
+        case .note(let pt): p = pt
+        case .path(let points):
+            let first = points.first ?? .zero
+            p = CGPoint(x: first.x, y: first.y - 26)
+        }
+        return CGPoint(x: min(max(p.x, labelHalfWidth + 8), screen.width - labelHalfWidth - 8),
+                       y: min(max(p.y, 22), screen.height - 22))
+    }
+
+    /// The pill matches the mark: the default blue for the cursor color, else the mark's color, deepened for white text.
+    private var pillColor: Color {
+        annotation.color.map { $0.mix(with: .black, by: 0.18) } ?? Color(hex: 0x4F86F7)
+    }
+
+    private var labelHalfWidth: CGFloat {
+        CGFloat(annotation.label.count) * 4.2 + 14 + (showsNumber ? 13 : 0)
+    }
+
+    @ViewBuilder
+    private func label(at point: CGPoint, screen: CGSize) -> some View {
+        if case .note = annotation.mark {
+            NoteCard(text: annotation.label, color: color, shown: annotation.progress > 0.3, anchor: point, screen: screen)
+        } else if !annotation.label.isEmpty || showsNumber {
+            pill(at: point)
+        }
+    }
+
+    private func pill(at point: CGPoint) -> some View {
+        let shown = annotation.progress > 0.5
+        return HStack(spacing: 7) {
+            if showsNumber {
+                Text("\(annotation.number)")
+                    .font(.system(size: 11.5, weight: .heavy))
+                    .foregroundStyle(pillColor)
+                    .frame(width: 19, height: 19)
+                    .background(Circle().fill(.white))
+            }
+            if !annotation.label.isEmpty {
+                Text(annotation.label)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .padding(.leading, showsNumber ? 5 : 12)
+        .padding(.trailing, 12)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(pillColor))
+        .shadow(color: color.opacity(0.6), radius: 8)
+        .scaleEffect(shown ? 1 : 0.6)
+        .opacity(shown ? 1 : 0)
+        .fixedSize()
+        .position(x: point.x, y: point.y)
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: shown)
+    }
+}
+
+/// A path in overlay coordinates (ignores the layout rect), so it can be trimmed like a shape.
+nonisolated struct ScreenPath: Shape {
+    let build: @Sendable (inout Path) -> Void
+    init(_ build: @escaping @Sendable (inout Path) -> Void) { self.build = build }
     func path(in r: CGRect) -> Path {
         var p = Path()
-        let start = CGPoint(x: r.maxX, y: r.minY)
-        let end = CGPoint(x: r.minX, y: r.maxY)
-        p.move(to: start)
-        p.addQuadCurve(to: end, control: CGPoint(x: r.midX + r.width * 0.15, y: r.midY + r.height * 0.25))
-        // Arrow head
-        p.move(to: CGPoint(x: end.x + 13, y: end.y - 1))
-        p.addLine(to: end)
-        p.addLine(to: CGPoint(x: end.x + 3, y: end.y - 13))
+        build(&p)
         return p
     }
 }
 
-private struct AnnotationView: View {
-    let annotation: Annotation
+/// A slightly hand-drawn rounded rectangle, starting at the top-left and overshooting a touch.
+nonisolated struct WobblyRect: Shape {
+    func path(in r: CGRect) -> Path {
+        let c = min(14, min(r.width, r.height) / 3)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + c, y: r.minY + 1))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - c, y: r.minY), control: CGPoint(x: r.midX, y: r.minY - 2))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + c), control: CGPoint(x: r.maxX, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX + 1, y: r.maxY - c), control: CGPoint(x: r.maxX + 2, y: r.midY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - c, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + c, y: r.maxY + 1), control: CGPoint(x: r.midX, y: r.maxY + 2))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - c), control: CGPoint(x: r.minX, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX - 1, y: r.minY + c), control: CGPoint(x: r.minX - 2, y: r.midY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + c + 6, y: r.minY - 1), control: CGPoint(x: r.minX, y: r.minY))
+        return p
+    }
+}
+
+/// A sticky note: a short sentence on a card, pinned with a small dot.
+private struct NoteCard: View {
+    let text: String
+    let color: Color
+    let shown: Bool
+    let anchor: CGPoint
+    let screen: CGSize
+
+    var body: some View {
+        let width: CGFloat = 220
+        // Hang to the right of the pin, or to the left near the edge; keep it on screen.
+        let flip = anchor.x + width + 24 > screen.width
+        let x = flip ? anchor.x - width / 2 - 14 : anchor.x + width / 2 + 14
+        let y = min(max(anchor.y + 10, 40), screen.height - 60)
+        ZStack {
+            Circle().fill(color).frame(width: 9, height: 9)
+                .shadow(color: color.opacity(0.8), radius: 4)
+                .position(x: anchor.x, y: anchor.y)
+            Text(text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x16141C))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(width: width, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0xFFF6C9)))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                .scaleEffect(shown ? 1 : 0.7, anchor: flip ? .trailing : .leading)
+                .opacity(shown ? 1 : 0)
+                .position(x: x, y: y)
+                .animation(.spring(response: 0.35, dampingFraction: 0.75), value: shown)
+        }
+    }
+}
+
+/// Decent clicked here: one ring that grows and fades.
+private struct ClickPulse: View {
+    let color: Color
+    @State private var grown = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color, lineWidth: 3)
+                .frame(width: grown ? 54 : 12, height: grown ? 54 : 12)
+                .opacity(grown ? 0 : 1)
+            Circle().fill(color).frame(width: 10, height: 10)
+                .opacity(grown ? 0 : 0.9)
+        }
+        .shadow(color: color.opacity(0.8), radius: 6)
+        .onAppear { withAnimation(.easeOut(duration: 0.6)) { grown = true } }
+    }
+}
+
+/// "Click here": a dot with rings rippling out.
+private struct TapRipple: View {
     let color: Color
 
     var body: some View {
-        GeometryReader { g in
-            content(screen: g.size)
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            ZStack {
+                ForEach(0..<2, id: \.self) { i in
+                    let phase = (t / 1.4 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+                    Circle()
+                        .stroke(color, lineWidth: 2.5)
+                        .frame(width: 14 + 46 * phase, height: 14 + 46 * phase)
+                        .opacity(1 - phase)
+                }
+                Circle().fill(color).frame(width: 14, height: 14)
+                    .shadow(color: color.opacity(0.8), radius: 6)
+            }
+            .frame(width: 70, height: 70)
         }
     }
+}
 
-    private func content(screen: CGSize) -> some View {
-        let c = annotation.center
-        let r = annotation.radius
-        // Mirror the arrow to the left when there's no room on the right; keep the label on screen.
-        let flip = c.x + r.width + 110 > screen.width
-        let labelHalf = CGFloat(annotation.label.count) * 4.2 + 14
-        let labelX = min(max(c.x, labelHalf + 8), screen.width - labelHalf - 8)
-        let labelY = max(c.y - r.height - 30, 14 + 8)
-        return ZStack(alignment: .topLeading) {
-            WobblyEllipse()
-                .trim(from: 0, to: annotation.progress)
-                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                .shadow(color: color.opacity(0.7), radius: 5)
-                .frame(width: r.width * 2 + 16, height: r.height * 2 + 16)
-                .position(x: c.x, y: c.y)
+/// A smooth line through points (Catmull-Rom), open-ended.
+enum SmoothPath {
+    static func add(to p: inout Path, _ pts: [CGPoint]) {
+        guard let first = pts.first else { return }
+        p.move(to: first)
+        guard pts.count > 2 else {
+            pts.dropFirst().forEach { p.addLine(to: $0) }
+            return
+        }
+        for i in 0..<(pts.count - 1) {
+            let p0 = pts[max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(pts.count - 1, i + 2)]
+            p.addCurve(to: p2,
+                       control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                       control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+        }
+    }
+}
 
-            ArrowStroke()
-                .trim(from: 0, to: max(0, annotation.progress * 1.6 - 0.6))
-                .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                .shadow(color: color.opacity(0.7), radius: 5)
-                .frame(width: 70, height: 34)
-                .scaleEffect(x: flip ? -1 : 1, y: 1)
-                .position(x: flip ? c.x - r.width - 48 : c.x + r.width + 48, y: c.y - r.height - 6)
-
-            Text(annotation.label)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: 0x4F86F7)))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
-                .shadow(color: color.opacity(0.6), radius: 8)
-                .scaleEffect(annotation.progress > 0.5 ? 1 : 0.6)
-                .opacity(annotation.progress > 0.5 ? 1 : 0)
-                .fixedSize()
-                .position(x: labelX, y: labelY)
-                .animation(.spring(response: 0.35, dampingFraction: 0.7), value: annotation.progress > 0.5)
+/// A gently curved arrow with an open head.
+enum CurvedArrow {
+    static func add(to p: inout Path, from: CGPoint, to: CGPoint) {
+        let dx = to.x - from.x, dy = to.y - from.y
+        let len = max(1, hypot(dx, dy))
+        // Bow the shaft sideways by ~12% of its length.
+        let bow = CGPoint(x: (from.x + to.x) / 2 - dy / len * len * 0.12, y: (from.y + to.y) / 2 + dx / len * len * 0.12)
+        p.move(to: from)
+        p.addQuadCurve(to: to, control: bow)
+        // Head along the curve's final direction.
+        let ex = to.x - bow.x, ey = to.y - bow.y
+        let el = max(1, hypot(ex, ey))
+        let ux = ex / el, uy = ey / el
+        let head: CGFloat = min(16, len * 0.3)
+        for side: CGFloat in [-1, 1] {
+            p.move(to: to)
+            p.addLine(to: CGPoint(x: to.x - ux * head - uy * head * 0.6 * side, y: to.y - uy * head + ux * head * 0.6 * side))
         }
     }
 }

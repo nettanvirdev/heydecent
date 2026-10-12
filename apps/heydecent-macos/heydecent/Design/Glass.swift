@@ -6,9 +6,12 @@ import SwiftUI
 struct BehindWindowBlur: NSViewRepresentable {
     var cornerRadius: CGFloat
     var material: NSVisualEffectView.Material = .hudWindow
+    /// Force light or dark glass regardless of the window's appearance (nil = inherit).
+    var appearance: NSAppearance.Name? = nil
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
+        if let appearance { view.appearance = NSAppearance(named: appearance) }
         view.blendingMode = .behindWindow
         view.state = .active
         view.material = material
@@ -36,18 +39,6 @@ struct BehindWindowBlur: NSViewRepresentable {
     }
 }
 
-/// Lets a subtree opt into the translucent "glass" variant of the candy button.
-private struct CandyGlassKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var candyGlass: Bool {
-        get { self[CandyGlassKey.self] }
-        set { self[CandyGlassKey.self] = newValue }
-    }
-}
-
 /// Soft drop shadow drawn only *outside* a shape, so it never darkens translucent glass.
 struct OutsideShadow<S: Shape>: View {
     let shape: S
@@ -68,4 +59,23 @@ struct OutsideShadow<S: Shape>: View {
             )
             .allowsHitTesting(false)
     }
+}
+
+/// Content sitting on the light setup card: shared controls switch to their light look.
+private struct LightSurfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var lightSurface: Bool {
+        get { self[LightSurfaceKey.self] }
+        set { self[LightSurfaceKey.self] = newValue }
+    }
+}
+
+/// Text colors for the light setup card.
+enum Ink {
+    static let primary = Color(hex: 0x16141C)
+    static let secondary = Color(hex: 0x6D6977)
+    static let tertiary = Color(hex: 0x9A96A4)
 }

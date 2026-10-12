@@ -172,18 +172,18 @@ enum DemoData {
         "Love that. Ten real people is a great first goal.",
     ]
 
-    static let mainReplies = [
-        "on it. i'll keep it short and sweet (ˆ▽ˆ)",
-        "done! i put a note in your Research Buddy so you don't lose it.",
-        "good question. short answer: yes, and i can show you where (^_^)v",
-        "i'll ask Build Desk to take a look and ping you when it's ready.",
-    ]
+    static var mainReplies: [String] {
+        Features.buddies ? [
+            "on it. i'll keep it short and sweet (ˆ▽ˆ)",
+            "done! i put a note in your Research Buddy so you don't lose it.",
+            "good question. short answer: yes, and i can show you where (^_^)v",
+            "i'll ask Build Desk to take a look and ping you when it's ready.",
+        ] : [
+            "on it. i'll keep it short and sweet (ˆ▽ˆ)",
+            "done! that one was easy.",
+            "good question. short answer: yes, and i can show you where (^_^)v",
+            "hmm, let me look at your screen and point you to it.",
+        ]
+    }
 
-    static let introCaptions = [
-        "(=^·^=) good morning! today's to-do list doesn't stand a chance.",
-        "hi, i'm the founder. thanks for giving this little buddy a home.",
-        "it lives in your notch and listens while you hold two keys.",
-        "it can see your screen, point at things, and draw on it.",
-        "and while we talk, it's already spinning up a few helpers for you.",
-    ]
 }

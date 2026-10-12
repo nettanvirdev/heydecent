@@ -28,7 +28,7 @@ struct TextModeView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .frame(height: max(notchHeight - 4, 26))
+            .frame(height: max(notchHeight + 8, 30))
             .padding(.trailing, 16)
 
             HStack(spacing: 10) {
@@ -41,7 +41,7 @@ struct TextModeView: View {
                 Button {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = false
-                    if panel.runModal() == .OK, let url = panel.url {
+                    if panel.runAboveHeyDecent() == .OK, let url = panel.url {
                         app.textInput += (app.textInput.isEmpty ? "" : " ") + "[\(url.lastPathComponent)]"
                     }
                     focused = true
@@ -72,7 +72,6 @@ struct TextModeView: View {
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(hex: 0x1C1C1E))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
             )
             .padding(.horizontal, 16)
             Spacer(minLength: 0)

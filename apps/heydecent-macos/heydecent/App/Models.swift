@@ -83,14 +83,28 @@ struct Suggestion: Identifiable, Equatable {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case account, general, invite, voice, microphone, dictation, shortcuts, cursor, agents, integrations
+    case account, general, invite, models, memory, tools, skills, control, voice, microphone, dictation, shortcuts, cursor, agents, integrations
     var id: String { rawValue }
+
+    /// Sections shown right now (hidden features drop theirs).
+    var isVisible: Bool {
+        switch self {
+        case .account, .invite: Features.accounts
+        case .agents, .integrations: Features.buddies
+        default: true
+        }
+    }
 
     var title: String {
         switch self {
         case .account: "Account"
         case .general: "General"
         case .invite: "Invite & Earn"
+        case .models: "Models & Keys"
+        case .memory: "Memory"
+        case .tools: "Tools"
+        case .skills: "Skills"
+        case .control: "Control"
         case .voice: "Voice"
         case .microphone: "Microphone"
         case .dictation: "Dictation"
@@ -101,11 +115,35 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Each page gets its own color, like the setup steps.
+    var accent: Color {
+        switch self {
+        case .account, .invite: Accent.peach
+        case .general: Accent.lavender
+        case .models: Accent.mint
+        case .memory: Accent.peach
+        case .tools: Accent.teal
+        case .skills: Accent.amber
+        case .control: Accent.blue
+        case .voice: Accent.pink
+        case .microphone: Accent.amber
+        case .dictation: Accent.teal
+        case .shortcuts: Accent.blue
+        case .cursor: Accent.blue
+        case .agents, .integrations: Accent.lavender
+        }
+    }
+
     var icon: String {
         switch self {
         case .account: "person.crop.circle.fill"
         case .general: "gearshape.fill"
         case .invite: "gift.fill"
+        case .models: "key.fill"
+        case .memory: "brain.head.profile"
+        case .tools: "wrench.and.screwdriver.fill"
+        case .skills: "sparkles.rectangle.stack.fill"
+        case .control: "cursorarrow.click.2"
         case .voice: "waveform"
         case .microphone: "mic.fill"
         case .dictation: "character.cursor.ibeam"

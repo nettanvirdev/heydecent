@@ -22,19 +22,43 @@ struct HomeModalView: View {
                     app.modal = nil
                     CursorModel.shared.say("demo mode: nothing was deleted (ˆ▽ˆ)", hold: 2.5)
                 }
+            case .confirmClearHistory:
+                ConfirmModal(title: "Clear the conversation?", message: "\(Brand.name) forgets everything you've talked about, including the compacted summary. Your memory notes (USER.md, DECENT.md, MEMORY.md) are kept.", confirm: "Clear history", destructive: true) {
+                    SessionStore.shared.clearMain()
+                    app.modal = nil
+                }
+            case .newAgentTask:
+                NewAgentTaskModal()
+            case .confirmDeleteSession(let id):
+                ConfirmModal(title: "Delete this agent task?", message: "It's still working. Deleting stops it and removes its conversation and report.", confirm: "Delete", destructive: true) {
+                    app.deleteSession(id)
+                    app.modal = nil
+                }
             case .comingSoon(let what):
                 ConfirmModal(title: what, message: "This opens in your browser in the full version.", confirm: "OK", destructive: false, showsCancel: false) {
                     app.modal = nil
                 }
             }
         }
-        .padding(22)
+        .padding(24)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(hex: 0x232325))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
+            NotchSurface(accent: accent, reach: 1.4, anchor: 0.4, intensity: 0.45, hotspot: false)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
         )
+        .environment(\.accent, accent)
+    }
+
+    /// Each dialog gets a color, like the notch cards.
+    private var accent: Color {
+        switch modal {
+        case .whatsNew, .newBuddy, .editCharacter: Accent.lavender
+        case .upgrade: Accent.amber
+        case .feedback: Accent.blue
+        case .confirmDelete, .confirmDeleteSession: Accent.peach
+        case .newAgentTask: Accent.teal
+        default: Accent.blue
+        }
     }
 }
 
@@ -46,9 +70,9 @@ private struct ModalHeader: View {
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text(title).font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Color.white.opacity(0.58))
                 }
             }
             Spacer()
@@ -253,10 +277,18 @@ private struct CustomConnectorModal: View {
 }
 
 private struct WhatsNewModal: View {
-    private let entries: [(String, String, [String])] = [
-        (Brand.version, "Today", ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"]),
-        ("0.9.0", "Last week", ["\(Brand.agents) can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of control"]),
-    ]
+    private var entries: [(String, String, [String])] {
+        if Features.buddies {
+            return [
+                (Brand.version, "Today", ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"]),
+                ("0.9.0", "Last week", ["\(Brand.agents) can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of control"]),
+            ]
+        }
+        return [
+            (Brand.version, "Today", ["Bring your own keys: Claude for the brain, ElevenLabs for the voice", "Speech recognition runs on your Mac", "Dictate anywhere with control + fn"]),
+            ("0.9.0", "Last week", ["Circle anything and ask about it", "Voice speed control", "Text mode with a double-tap of control"]),
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -319,6 +351,100 @@ private struct FeedbackModal: View {
     }
 }
 
+/// Starts an agent task by hand: what to do, an optional title, and the model.
+private struct NewAgentTaskModal: View {
+    @State private var title = ""
+    @State private var task = ""
+    @Bindable private var runner = AgentRunner.shared
+    @FocusState private var taskFocused: Bool
+    private var app: AppState { AppState.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                StepRing(symbol: "sparkle.magnifyingglass", accent: Accent.teal, size: 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    NotchLabel(text: "Agent work")
+                    Text("New agent task").font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                    Text("It researches in the background and reports back here.")
+                        .font(.system(size: 12.5)).foregroundStyle(Color.white.opacity(0.58))
+                }
+                Spacer()
+                IconButton(systemName: "xmark", size: 12, frame: 26) { app.modal = nil }
+            }
+            TextField("", text: $title, prompt: Text("Title (optional)").foregroundStyle(Color.white.opacity(0.4)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+            ZStack(alignment: .topLeading) {
+                if task.isEmpty {
+                    Text("What should it find out? Include every detail it needs.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.white.opacity(0.4))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $task)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white)
+                    .scrollContentBackground(.hidden)
+                    .focused($taskFocused)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 8)
+            }
+            .frame(height: 120)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach(runner.models) { model in
+                        Button(model.name) { runner.modelID = model.id }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "cpu").font(.system(size: 11, weight: .semibold))
+                        Text(runner.models.first { $0.id == runner.modelID }?.name ?? runner.modelID)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .contentShape(Capsule())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("The model agents run on")
+                Spacer()
+                Button("Cancel") { app.modal = nil }
+                    .buttonStyle(DarkCapsuleButtonStyle(height: 32))
+                Button("Start", action: start)
+                    .buttonStyle(NotchPillButtonStyle())
+                    .disabled(trimmedTask.isEmpty)
+            }
+        }
+        .frame(width: 460)
+        .onAppear { taskFocused = true }
+    }
+
+    private var trimmedTask: String { task.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func start() {
+        guard !trimmedTask.isEmpty else { return }
+        var name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { name = trimmedTask.split(separator: " ").prefix(6).joined(separator: " ") }
+        let id = AgentRunner.shared.start(title: name, task: trimmedTask)
+        app.modal = nil
+        app.openSession(id)
+    }
+}
+
 private struct ConfirmModal: View {
     let title: String
     let message: String
@@ -330,7 +456,7 @@ private struct ConfirmModal: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text(title).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
             Text(message).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

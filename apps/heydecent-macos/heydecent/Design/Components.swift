@@ -7,27 +7,32 @@ struct KeyCap: View {
     let label: String
     var pressed = false
     var size: CGFloat = 84
+    @Environment(\.lightSurface) private var light
 
     private var radius: CGFloat { size * 0.13 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let pressedTint = light ? Color(hex: 0x3D6FE8) : Color(hex: 0x7FA6FF)
         VStack(spacing: size * 0.08) {
             Text(symbol)
                 .font(.system(size: size * 0.30, weight: .semibold))
             Text(label)
                 .font(.system(size: max(8, size * 0.13), weight: .medium))
-                .foregroundStyle(pressed ? Color(hex: 0x9DB8FF) : Theme.textSecondary)
+                .foregroundStyle(pressed ? pressedTint.opacity(0.85) : (light ? Ink.secondary : Theme.textSecondary))
         }
-        .foregroundStyle(pressed ? Color(hex: 0x7FA6FF) : Theme.textPrimary)
+        .foregroundStyle(pressed ? pressedTint : (light ? Ink.primary : Theme.textPrimary))
         .frame(width: size, height: size)
         .background(
-            shape.fill(LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom))
+            shape.fill(light
+                       ? LinearGradient(colors: [Color.white, Color(hex: 0xF1EFF5)], startPoint: .top, endPoint: .bottom)
+                       : LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom))
         )
-        .overlay(shape.strokeBorder(Color.white.opacity(pressed ? 0 : 0.07), lineWidth: 1))
+        .overlay(shape.strokeBorder(light ? Color.black.opacity(pressed ? 0 : 0.07) : Color.white.opacity(pressed ? 0 : 0.07), lineWidth: 1))
         .overlay(shape.strokeBorder(Theme.cursorBlue.opacity(pressed ? 1 : 0), lineWidth: 1.5))
-        .shadow(color: Theme.cursorBlue.opacity(pressed ? 0.55 : 0), radius: 10)
-        .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+        .shadow(color: Theme.cursorBlue.opacity(pressed ? 0.45 : 0), radius: 10)
+        .shadow(color: .black.opacity(light ? 0.10 : 0.45), radius: light ? 5 : 6, y: light ? 2 : 3)
+        .offset(y: pressed ? 1.5 : 0)
         .animation(.easeOut(duration: 0.12), value: pressed)
     }
 }
@@ -41,7 +46,7 @@ struct ShortcutKeyLabel: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 7)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x3A3A3C)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.1)))
     }
 }
 
@@ -50,6 +55,7 @@ struct ShortcutKeyLabel: View {
 struct ProgressDots: View {
     let count: Int
     let current: Int
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         HStack(spacing: 8) {
@@ -68,8 +74,8 @@ struct ProgressDots: View {
 
     private func color(for i: Int) -> Color {
         if i == current { return Theme.candy2 }
-        if i < current { return Color(hex: 0x9DB6F5) }
-        return Color(hex: 0x3A3B46)
+        if i < current { return light ? Color(hex: 0xA9B9EE) : Color(hex: 0x9DB6F5) }
+        return light ? Color(hex: 0xD8D4E2) : Color(hex: 0x3A3B46)
     }
 }
 
@@ -95,8 +101,45 @@ struct SegmentedProgress: View {
 struct SpeechChip: View {
     let text: String
     var active = false
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
+        if light { lightChip } else { peachChip }
+    }
+
+    /// On the light setup card: a white speech bubble with a gradient waveform; glows blue while listening.
+    private var lightChip: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let gradient = LinearGradient(colors: [Color(hex: 0xEE8CC6), Color(hex: 0xA48BEB), Color(hex: 0x6FA8F5)],
+                                      startPoint: .leading, endPoint: .trailing)
+        return HStack(spacing: 9) {
+            Image(systemName: "waveform")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(gradient)
+                .symbolEffect(.variableColor.iterative, isActive: active)
+            Text(text)
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(Ink.primary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(
+            shape.fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        )
+        .overlay(shape.strokeBorder(active ? Color(hex: 0x6FA8F5) : Color.black.opacity(0.06), lineWidth: active ? 1.5 : 1))
+        .shadow(color: Color(hex: 0x6FA8F5).opacity(active ? 0.45 : 0), radius: 10)
+        .overlay(alignment: .top) {
+            Triangle()
+                .fill(Color.white)
+                .frame(width: 14, height: 7)
+                .offset(y: -6.5)
+        }
+        .animation(.easeOut(duration: 0.2), value: active)
+    }
+
+    private var peachChip: some View {
         HStack(spacing: 8) {
             Image(systemName: "waveform")
                 .font(.system(size: 12, weight: .semibold))
@@ -201,6 +244,7 @@ struct MicMeter: View {
     var spacing: CGFloat = 7
     var idleHeight: CGFloat = 26
     var maxHeight: CGFloat = 52
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -210,7 +254,7 @@ struct MicMeter: View {
                 let lit = level > distance * 0.95
                 let boost = lit ? (1 - distance * 0.6) * level : 0
                 Capsule()
-                    .fill(lit ? Theme.meterBlue : Theme.meterIdle)
+                    .fill(lit ? Theme.meterBlue : (light ? Color(hex: 0xDCD8E6) : Theme.meterIdle))
                     .frame(width: barWidth, height: idleHeight + (maxHeight - idleHeight) * boost)
             }
         }
@@ -243,21 +287,16 @@ struct BarsGlyph: View {
 // MARK: - Toggle
 
 struct CandyToggleStyle: ToggleStyle {
+    @Environment(\.accent) private var accent
+
     func makeBody(configuration: Configuration) -> some View {
         Button {
             configuration.isOn.toggle()
         } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                if configuration.isOn {
-                    CandyCapsule(tint: .blue, outerRing: false)
-                } else {
-                    Capsule().fill(Theme.toggleOff)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-                }
+                Capsule().fill(configuration.isOn ? accent : Color.white.opacity(0.14))
                 Circle()
-                    .fill(configuration.isOn
-                          ? AnyShapeStyle(RadialGradient(colors: [Color(hex: 0x2A2A2A), .black], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 12))
-                          : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xF2F2F2), Color(hex: 0xC9C9CB)], startPoint: .top, endPoint: .bottom)))
+                    .fill(Color.white)
                     .frame(width: 20, height: 20)
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                     .padding(3)
@@ -274,13 +313,13 @@ struct CandyToggleStyle: ToggleStyle {
 
 struct CheckBadge: View {
     var size: CGFloat = 22
+    @Environment(\.accent) private var accent
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: size * 0.48, weight: .bold))
             .foregroundStyle(.black)
             .frame(width: size, height: size)
-            .background(Circle().fill(LinearGradient(colors: [Theme.candy0, Theme.candy2], startPoint: .top, endPoint: .bottom)))
-            .overlay(Circle().strokeBorder(Theme.candyBorder, lineWidth: 1))
+            .background(Circle().fill(accent))
     }
 }
 
@@ -291,11 +330,9 @@ struct SelectionTileBackground: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
-            .fill(LinearGradient(colors: [Color(hex: 0x26262C), Color(hex: 0x1A1A1F)], startPoint: .top, endPoint: .bottom))
-            .overlay(shape.strokeBorder(Color.white.opacity(selected ? 0 : 0.08), lineWidth: 1))
-            .overlay(shape.strokeBorder(Color(hex: 0xC4D6FB).opacity(selected ? 1 : 0), lineWidth: 2))
-            .overlay(shape.strokeBorder(Theme.candyBorder.opacity(selected ? 0.8 : 0), lineWidth: 1).padding(2))
-            .shadow(color: Color(hex: 0x9DB8FF).opacity(selected ? 0.25 : 0), radius: 8)
+            .fill(Color.white.opacity(selected ? 0.1 : 0.06))
+            // Only the selected tile gets a border: plain, no glow.
+            .overlay(shape.strokeBorder(Color.white.opacity(selected ? 0.75 : 0), lineWidth: 1.5))
     }
 }
 
@@ -304,10 +341,7 @@ struct SelectionTileBackground: View {
 struct SectionLabel: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(1.3)
-            .foregroundStyle(Color(hex: 0x76767C))
+        NotchLabel(text: text)
             .padding(.leading, 4)
     }
 }
@@ -319,7 +353,7 @@ struct SettingsGroup<Content: View>: View {
             Group(subviews: content) { subviews in
                 ForEach(Array(subviews.enumerated()), id: \.offset) { index, subview in
                     if index > 0 {
-                        Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.horizontal, 14)
+                        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.horizontal, 16)
                     }
                     subview
                 }
@@ -371,18 +405,29 @@ struct LinkArrow: View {
     }
 }
 
+/// Page title in the notch-card style: accent ring, tracked label, big title, soft subtitle.
 struct PageHeader: View {
     let title: String
     let subtitle: String
+    @Environment(\.settingsSection) private var section
+    @Environment(\.accent) private var accent
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
+        HStack(alignment: .center, spacing: 16) {
+            if let section {
+                StepRing(symbol: section.icon, accent: accent, size: 46)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                NotchLabel(text: "Settings")
+                Text(title)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.white.opacity(0.58))
+            }
         }
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -406,5 +451,19 @@ struct DarkSearchField: View {
         .padding(.horizontal, 10)
         .frame(height: height)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.field))
+    }
+}
+
+/// Unfinished text in Settings forms (a key being pasted, a voice being added), kept in memory while
+/// the window is closed so you can go copy something and come back. Never written to disk.
+@MainActor
+@Observable
+final class FormDrafts {
+    static let shared = FormDrafts()
+    var text: [String: String] = [:]
+    var flags: [String: Bool] = [:]
+
+    func binding(_ key: String) -> Binding<String> {
+        Binding(get: { self.text[key] ?? "" }, set: { self.text[key] = $0 })
     }
 }

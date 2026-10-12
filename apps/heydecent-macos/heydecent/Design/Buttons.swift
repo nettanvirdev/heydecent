@@ -22,120 +22,59 @@ enum CandyTint {
     static let disabledStops: [Color] = [Color(hex: 0xA9B2C6), Color(hex: 0x939DB3), Color(hex: 0x838EA6), Color(hex: 0x76809A)]
 }
 
-/// The glossy "aqua" capsule that is the signature control of the product.
+/// The capsule behind selected chips and "on" toggles: flat, no gloss or rim.
 struct CandyCapsule: View {
     var tint: CandyTint = .blue
     var enabled = true
     var pressed = false
     var outerRing = true
-    @Environment(\.candyGlass) private var glass
+    @Environment(\.accent) private var accent
 
     var body: some View {
-        if glass {
-            glassBody
-        } else {
-            solidBody
-        }
-    }
-
-    /// Translucent glass: frosts what's under it, keeps the candy tint, white rim and specular shine.
-    private var glassBody: some View {
-        let colors = enabled ? tint.stops : CandyTint.disabledStops
-        return GeometryReader { g in
-            let h = g.size.height
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: colors[0].opacity(0.88), location: 0),
-                            .init(color: colors[1].opacity(0.76), location: 0.30),
-                            .init(color: colors[2].opacity(0.68), location: 0.65),
-                            .init(color: colors[3].opacity(0.80), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                Capsule()
-                    .fill(LinearGradient(colors: [.white.opacity(enabled ? 0.75 : 0.3), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: max(0, g.size.width - h * 0.55), height: h * 0.42)
-                    .position(x: g.size.width / 2, y: 2 + h * 0.21)
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.25), .white.opacity(0.55)], startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1
-                )
-                Capsule().strokeBorder(tint.border.opacity(enabled ? 0.45 : 0.2), lineWidth: 1).padding(1)
-            }
-        }
-        .background(
-            Capsule()
-                .stroke(Color.black.opacity(outerRing ? 0.3 : 0), lineWidth: 1)
-                .padding(-1.5)
-        )
-        .shadow(color: Theme.candy2.opacity(enabled ? 0.25 : 0), radius: 10, y: 2)
-        .brightness(pressed ? -0.07 : 0)
-    }
-
-    private var solidBody: some View {
-        let colors = enabled ? tint.stops : CandyTint.disabledStops
-        return GeometryReader { g in
-            let h = g.size.height
-            ZStack {
-                Capsule().fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: colors[0], location: 0),
-                            .init(color: colors[1], location: 0.28),
-                            .init(color: colors[2], location: 0.62),
-                            .init(color: colors[3], location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                // Top specular band.
-                Capsule()
-                    .fill(LinearGradient(colors: [.white.opacity(enabled ? 0.9 : 0.35), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: max(0, g.size.width - h * 0.55), height: h * 0.42)
-                    .position(x: g.size.width / 2, y: 2 + h * 0.21)
-                // Bottom reflection line.
-                Capsule()
-                    .fill(Color.white.opacity(enabled ? 0.6 : 0.2))
-                    .frame(width: max(0, g.size.width - h * 1.0), height: 1.5)
-                    .position(x: g.size.width / 2, y: h - 3.5)
-                Capsule().strokeBorder(tint.border.opacity(enabled ? 1 : 0.35), lineWidth: 1)
-            }
-        }
-        .background(
-            Capsule()
-                .stroke(Color.black.opacity(outerRing ? 0.45 : 0), lineWidth: 1)
-                .padding(-1.5)
-        )
-        .brightness(pressed ? -0.07 : 0)
+        Capsule()
+            .fill(enabled ? (tint == .blue ? accent : tint.stops[1]) : CandyTint.disabledStops[1].opacity(0.5))
+            .brightness(pressed ? -0.07 : 0)
     }
 }
 
+/// The main button: a flat white pill, like the setup and notch cards. Muted when disabled.
 struct CandyButtonStyle: ButtonStyle {
     var tint: CandyTint = .blue
     var height: CGFloat = 40
     var fontSize: CGFloat = 15
     var horizontalPadding: CGFloat = 22
     var fullWidth = false
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        FlatPill(configuration: configuration, height: height, fontSize: fontSize,
+                 horizontalPadding: horizontalPadding, fullWidth: fullWidth, fill: tint == .mint ? tint.stops[1] : .white)
+    }
+}
+
+/// Flat pill body shared by the light buttons: hover brightens, press shrinks a touch.
+struct FlatPill: View {
+    let configuration: ButtonStyleConfiguration
+    var height: CGFloat
+    var fontSize: CGFloat
+    var horizontalPadding: CGFloat
+    var fullWidth = false
+    var fill: Color = .white
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
         configuration.label
             .font(.system(size: fontSize, weight: .semibold))
-            .foregroundStyle(isEnabled ? Color.black : Color.black.opacity(0.45))
-            .shadow(color: .white.opacity(isEnabled ? 0.65 : 0), radius: 0, x: 0, y: 1)
+            .foregroundStyle(isEnabled ? Color(hex: 0x111114) : Color.white.opacity(0.35))
             .lineLimit(1)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(height: height)
-            .background(CandyCapsule(tint: tint, enabled: isEnabled, pressed: configuration.isPressed))
+            .background(Capsule().fill(isEnabled ? fill.opacity(hovering ? 1 : 0.92) : Color.white.opacity(0.1)))
             .contentShape(Capsule())
+            .onHover { hovering = $0 }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: hovering)
             .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
@@ -173,7 +112,6 @@ struct DarkCapsuleButtonStyle: ButtonStyle {
                         .fill(fill.opacity(configuration.isPressed ? 0.7 : 1))
                         .brightness(hovering ? 0.04 : 0)
                 )
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                 .contentShape(Capsule())
                 .onHover { hovering = $0 }
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -182,22 +120,14 @@ struct DarkCapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// Small white glossy pill ("Check for updates", "Change", "Open").
+/// Small white pill ("Check for updates", "Change", "Open").
 struct WhitePillButtonStyle: ButtonStyle {
     var height: CGFloat = 26
     var fontSize: CGFloat = 12
     var horizontalPadding: CGFloat = 12
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: fontSize, weight: .semibold))
-            .foregroundStyle(Color.black)
-            .lineLimit(1)
-            .padding(.horizontal, horizontalPadding)
-            .frame(height: height)
-            .background(CandyCapsule(tint: .white, pressed: configuration.isPressed, outerRing: false))
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        FlatPill(configuration: configuration, height: height, fontSize: fontSize, horizontalPadding: horizontalPadding)
     }
 }
 
@@ -230,6 +160,7 @@ struct TextLinkButton: View {
     var fontSize: CGFloat = 13
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         Button(action: action) {
@@ -239,7 +170,7 @@ struct TextLinkButton: View {
                 }
                 Text(title).font(.system(size: fontSize, weight: .medium))
             }
-            .foregroundStyle(hovering ? Theme.textPrimary : color)
+            .foregroundStyle(light ? (hovering ? Ink.primary : Ink.secondary) : (hovering ? Theme.textPrimary : color))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

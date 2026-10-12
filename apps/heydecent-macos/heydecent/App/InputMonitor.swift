@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 
 /// Watches modifier keys for the push-to-talk chord (⌃⌥), the ⌃ double-tap,
 /// and shortcut recording. Local monitors work while the app is active; global
@@ -29,13 +28,26 @@ final class InputMonitor {
             MainActor.assumeIsolated { InputMonitor.shared.handle(event) }
         }
         localKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { InputMonitor.shared.keyPressedSinceControl = true }
+            MainActor.assumeIsolated { InputMonitor.shared.keyDown(event) }
             return event
         }
-        globalKeys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { _ in
-            MainActor.assumeIsolated { InputMonitor.shared.keyPressedSinceControl = true }
+        globalKeys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { InputMonitor.shared.keyDown(event) }
         }
     }
+
+    private func keyDown(_ event: NSEvent) {
+        keyPressedSinceControl = true
+        // Esc stops Decent while it's clicking and typing (but not its own key presses).
+        let control = ComputerControl.shared
+        if event.keyCode == 53, control.isActing, !control.postingKeys { control.stopByUser() }
+    }
+
+    // Dictation chord state.
+    private var dictateDown = false
+    private var dictateDownAt: TimeInterval = 0
+    private var lastDictateTapUp: TimeInterval = 0
+    private var dictateConsumed = false
 
     private func handle(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection([.control, .option, .command, .shift, .function])
@@ -46,7 +58,11 @@ final class InputMonitor {
         if let recording = app.recordingShortcut {
             if flags.isEmpty {
                 if !recordedFlags.isEmpty {
-                    app.shortcutLabels[recording] = Self.labels(for: recordedFlags)
+                    var labels = Self.labels(for: recordedFlags)
+                    // Text mode is a double tap of one key; hands-free is the dictation chord twice.
+                    if recording == .textMode { labels = Array(labels.prefix(1)) + Array(labels.prefix(1)) }
+                    if recording == .handsFree { labels = labels + labels }
+                    app.shortcutLabels[recording] = labels
                     app.recordingShortcut = nil
                     recordedFlags = []
                 }
@@ -56,27 +72,33 @@ final class InputMonitor {
             return
         }
 
-        // Push to talk: exactly control + option.
-        let chord = flags == [.control, .option]
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { previousFlags = flags }
+
+        // Push to talk: exactly the configured chord.
+        let talkChord = app.shortcutFlags(.pushToTalk)
+        let chord = !talkChord.isEmpty && flags == talkChord
         if chord, !chordDown {
             chordDown = true
             controlTapCount = 0
             app.pushToTalkBegan()
-        } else if !chord, chordDown, !flags.contains(.control) || !flags.contains(.option) {
+        } else if !chord, chordDown, !flags.isSuperset(of: talkChord) {
             chordDown = false
             app.pushToTalkEnded()
         }
 
-        // Double-tap control alone (only counts presses that start from no modifiers).
-        let now = ProcessInfo.processInfo.systemUptime
-        defer { previousFlags = flags }
-        if flags == [.control], !previousFlags.isEmpty {
+        handleDictation(flags: flags, now: now)
+
+        // Double-tap of the text-mode key alone (only counts presses that start from no modifiers).
+        let tapKey = app.shortcutFlags(.textMode)
+        guard tapKey.rawValue != 0 else { return }
+        if flags == tapKey, !previousFlags.isEmpty {
             lastControlDown = 0
             controlTapCount = 0
-        } else if flags == [.control] {
+        } else if flags == tapKey {
             lastControlDown = now
             keyPressedSinceControl = false
-        } else if flags.isEmpty, previousFlags == [.control], lastControlDown > lastControlUp, !chordDown {
+        } else if flags.isEmpty, previousFlags == tapKey, lastControlDown > lastControlUp, !chordDown {
             if now - lastControlDown < 0.3, !keyPressedSinceControl {
                 if controlTapCount == 1, now - lastControlUp < 0.4 {
                     controlTapCount = 0
@@ -88,8 +110,44 @@ final class InputMonitor {
                 controlTapCount = 0
             }
             lastControlUp = now
-        } else if !flags.isEmpty, flags != [.control] {
+        } else if !flags.isEmpty, flags != tapKey {
             controlTapCount = 0
+        }
+    }
+
+    /// Hold the dictation chord to dictate; tap it twice quickly for hands-free, tap again to stop.
+    private func handleDictation(flags: NSEvent.ModifierFlags, now: TimeInterval) {
+        let app = AppState.shared
+        let dictateChord = app.shortcutFlags(.dictate)
+        guard !dictateChord.isEmpty, dictateChord != app.shortcutFlags(.pushToTalk) else { return }
+        let down = flags == dictateChord
+        if down, !dictateDown {
+            dictateDown = true
+            dictateDownAt = now
+            dictateConsumed = false
+            if app.handsFreeDictation {
+                // Tap while hands-free: stop and type it out.
+                dictateConsumed = true
+                app.dictationEnded(insert: true)
+            } else if !chordDown {
+                app.dictationBegan()
+            }
+        } else if !down, dictateDown, !flags.isSuperset(of: dictateChord) {
+            dictateDown = false
+            guard !dictateConsumed else { return }
+            let held = now - dictateDownAt
+            if held < 0.3 {
+                // A tap: discard what little was heard; two taps start hands-free.
+                app.dictationEnded(insert: false)
+                if now - lastDictateTapUp < 0.45 {
+                    lastDictateTapUp = 0
+                    app.dictationBegan(handsFree: true)
+                } else {
+                    lastDictateTapUp = now
+                }
+            } else {
+                app.dictationEnded(insert: true)
+            }
         }
     }
 
@@ -101,48 +159,5 @@ final class InputMonitor {
         if flags.contains(.command) { out.append("⌘ command") }
         if flags.contains(.function) { out.append("fn") }
         return out
-    }
-}
-
-/// Reads the real microphone level when permission exists; otherwise AppState
-/// simulates a level so the meters still animate.
-final class MicMonitor {
-    static let shared = MicMonitor()
-
-    private let engine = AVAudioEngine()
-    private(set) var isRunningReal = false
-
-    func start() {
-        guard !isRunningReal, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { return }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            guard let data = buffer.floatChannelData?[0] else { return }
-            let n = Int(buffer.frameLength)
-            var sum: Float = 0
-            for i in 0..<n { sum += data[i] * data[i] }
-            let rms = sqrt(sum / Float(max(n, 1)))
-            let level = CGFloat(min(1, max(0, (20 * log10(max(rms, 0.000_01)) + 50) / 40)))
-            DispatchQueue.main.async {
-                let app = AppState.shared
-                let next = app.micLevel * 0.6 + level * 0.4
-                if abs(next - app.micLevel) > 0.01 { app.micLevel = next }
-            }
-        }
-        do {
-            try engine.start()
-            isRunningReal = true
-        } catch {
-            input.removeTap(onBus: 0)
-        }
-    }
-
-    func stop() {
-        guard isRunningReal else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        isRunningReal = false
-        AppState.shared.micLevel = 0
     }
 }

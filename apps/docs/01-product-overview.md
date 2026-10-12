@@ -14,7 +14,6 @@ Visually it is dark, glossy and soft: near-black panels with hairline rims, cand
 | **Overlay** | Full-screen transparent layer: floating companion cursor, its speech bubble, freehand stroke, drawn annotations. | Never (fully click-through) | Topmost |
 | **Top-right panel** | Docked stack of Buddy avatars on the right edge + the "Done" toast card. | Only on avatars / toast | Above normal windows |
 | **Onboarding window** | Centered floating card for the welcome flow and the 7-step tour. | Only on the card | Floating |
-| **Intro video card** | Small floating video card that follows the pointer during the founder intro. | Yes (Skip) | Above normal windows |
 | **Accessibility helper** | Floating "I'm HeyDecent — drag me into the list above" card pinned over System Settings. | Yes (drag) | Above System Settings |
 
 There is **no normal app window**. The app shows in the Dock by default (togglable) with a standard menu bar (`HeyDecent  Edit  View  Window  Help`, ⌘, opens Settings).
@@ -22,17 +21,17 @@ There is **no normal app window**. The app shows in the Dock by default (togglab
 ## App phases
 
 ```
-onboarding ──▶ notchSetup ──▶ intro ──▶ tour ──▶ main
+onboarding ──▶ notchSetup ──▶ tour ──▶ main
 (window)       (notch cards)  (video)   (7 steps)  (everyday)
 ```
 
-1. **onboarding** — centered card: Welcome (Sign in with Google) → How'd you find this? → Pick the style → Hi, Tanvir → "Give me a home" (card flies up into the notch).
+1. **onboarding** — centered card: Welcome ("Get started"; no accounts) → "Hi there." → "Give me a home" (card flies up into the notch). The mascot is always Dreamy Cloud. *(The original also had sign-in, "How'd you find this?" and a style picker; HeyDecent dropped them. A2/A3 in 04-screens are kept for reference only.)*
 2. **notchSetup** — notch cards: "I live in your notch now" → permissions (Microphone, Accessibility, Screen) → "All set" → Meet.
-3. **intro** — founder video card follows the pointer with caption bubbles; two Buddies (Shippy, Research Buddy) spawn into the right-edge stack; ends with notch card "Okay, let me show you around" + Shippy "Done" toast.
+3. *(removed)* The original showed a founder video card and an "Okay, let me show you around" notch card here. HeyDecent goes from **Meet HeyDecent** straight into the tour.
 4. **tour** — 7 dots: hear (mic test) → talk (hold keys) → curious (4-question voice interview, spawns 3 Buddies) → draw → circle → type (double-tap ⌃) → one more thing → Show me.
 5. **main** — notch idle (with unread badge), hover = peek, click = Home, hold keys = talk, double-tap ⌃ = text box, Buddies report via toasts.
 
-Completing the tour stores `onboardingCompleted = true`; next launch goes straight to **main**. Settings → General → "Replay the welcome tour" restarts from the intro. Account → Log out returns to the welcome screen.
+Completing the tour stores `onboardingCompleted = true`; next launch goes straight to **main**. Settings → General → "Replay the welcome tour" restarts the hands-on tour. Account → Log out returns to the welcome screen.
 
 ## Naming
 

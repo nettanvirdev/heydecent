@@ -18,11 +18,11 @@ enum CharacterStyle: String {
     case dreamyCloud, puffPals
 }
 
-enum PermissionStep: Int, CaseIterable {
+enum PermissionStep: Int, CaseIterable, Hashable {
     case microphone, accessibility, screen
 }
 
-enum NotchCard: Equatable {
+enum NotchCard: Hashable {
     case liveInNotch
     case permission(PermissionStep)
     case allSet

@@ -126,7 +126,7 @@ private struct NotchBody: View {
         let ear = NotchLayout.earRadius
         switch mode {
         case .card(let card):
-            let s = CGSize(width: 420, height: 202)
+            let s = NotchLayout.setupCardSize
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
@@ -168,7 +168,7 @@ private struct NotchBody: View {
             IdleNotchContent(metrics: metrics)
                 .frame(width: size.width, height: size.height)
         case .card(let card):
-            let s = CGSize(width: 420, height: 202)
+            let s = NotchLayout.setupCardSize
             NotchCardView(card: card, notchHeight: metrics.size.height)
                 .frame(width: s.width, height: s.height, alignment: .top)
                 .padding(.horizontal, ear)
@@ -315,28 +315,93 @@ private struct NotchCardView: View {
     let notchHeight: CGFloat
     private var app: AppState { AppState.shared }
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                switch card {
-                case .liveInNotch:
-                    cardBody(title: "I live in your notch now.", subtitle: "Need permissions to get started.", button: "Let's start", topPadding: 58) {
-                        app.letsStart()
-                    }
-                case .permission(let step):
-                    VStack(spacing: 0) {
-                        SegmentedProgress(count: 3, filled: step.rawValue + 1)
-                            .padding(.top, notchHeight + 16)
-                        permissionBody(step)
-                    }
-                case .allSet:
-                    cardBody(title: "All set.", subtitle: "Turn your sound on and tap the button below.", button: "Meet \(Brand.name)", topPadding: 58) {
-                        app.meet()
-                    }
-                }
-                Spacer(minLength: 0)
+    /// What each setup card says and how it looks.
+    private struct Look {
+        var label: String
+        var title: String
+        var subtitle: String
+        var symbol: String
+        var accent: Color
+        var progress: CGFloat
+        var button: String
+        var action: () -> Void
+    }
+
+    private var look: Look {
+        switch card {
+        case .liveInNotch:
+            return Look(label: "WELCOME HOME", title: "I live in your notch now.",
+                        subtitle: "Three quick permissions and we're set.",
+                        symbol: "sparkles", accent: Color(hex: 0xB49BEE), progress: 0.06,
+                        button: "Let's start", action: { app.letsStart() })
+        case .permission(let step):
+            let opened = app.permissionOpened.contains(step)
+            switch step {
+            case .microphone:
+                return Look(label: "STEP 1 OF 3 · MICROPHONE", title: "I need to hear you.",
+                            subtitle: "Allow the microphone so I can listen while you hold the keys.",
+                            symbol: "mic.fill", accent: Color(hex: 0xF7B955), progress: 1.0 / 3,
+                            button: opened ? "Continue" : "Allow", action: { app.permissionAction(.microphone) })
+            case .accessibility:
+                return Look(label: "STEP 2 OF 3 · ACCESSIBILITY", title: "Let my shortcuts work everywhere.",
+                            subtitle: "Drag me into the Accessibility list in System Settings.",
+                            symbol: "accessibility", accent: Color(hex: 0xF58DC4), progress: 2.0 / 3,
+                            button: opened ? "Continue" : "Open", action: { app.permissionAction(.accessibility) })
+            case .screen:
+                return Look(label: "STEP 3 OF 3 · SCREEN", title: "Let me see your screen.",
+                            subtitle: "So I can point at things and draw on it for you.",
+                            symbol: "rectangle.dashed", accent: Color(hex: 0x7FB2FF), progress: 1,
+                            button: opened ? "Continue" : "Open", action: { app.permissionAction(.screen) })
             }
-            .frame(maxWidth: .infinity)
+        case .allSet:
+            return Look(label: "ALL SET", title: "You're all set.",
+                        subtitle: "Turn your sound on. I'll show you around.",
+                        symbol: "checkmark", accent: Color(hex: 0x7EE0A6), progress: 1,
+                        button: "Meet \(Brand.name)", action: { app.meet() })
+        }
+    }
+
+    var body: some View {
+        let look = look
+        ZStack(alignment: .topLeading) {
+            EdgeGlow(color: look.accent)
+
+            // Ring sits top-left, beside the hardware notch.
+            StepRing(symbol: look.symbol, accent: look.accent, progress: look.progress)
+                .padding(.leading, 26)
+                .padding(.top, 16)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                Text(look.label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(Color.white.opacity(0.5))
+                HStack(alignment: .bottom, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(look.title)
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Text(look.subtitle)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.white.opacity(0.58))
+                            .lineSpacing(1.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 270, alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
+                    Button(look.button, action: look.action)
+                        .buttonStyle(NotchPillButtonStyle())
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, 26)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .id(card)
+            .transition(.opacity.combined(with: .offset(y: 6)))
 
             if showsControls {
                 HStack(spacing: 12) {
@@ -346,7 +411,7 @@ private struct NotchCardView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Color.white.opacity(0.55))
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
@@ -358,17 +423,18 @@ private struct NotchCardView: View {
                     Button(action: skip) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Color.white.opacity(0.55))
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.top, 8)
+                .padding(.top, 10)
                 .padding(.trailing, 22)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: card)
     }
 
     private var showsControls: Bool {
@@ -385,54 +451,81 @@ private struct NotchCardView: View {
         default: break
         }
     }
+}
 
-    @ViewBuilder
-    private func permissionBody(_ step: PermissionStep) -> some View {
-        let opened = app.permissionOpened.contains(step)
-        switch step {
-        case .microphone:
-            texts(title: "I need to hear you.", subtitle: "Allow microphone access so I can listen while you hold the keys.", top: 14)
-            Button(opened ? "Continue" : "Allow") { app.permissionAction(.microphone) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        case .accessibility:
-            texts(title: "I need accessibility permissions.", subtitle: "Drag me into the Accessibility list.", top: 14)
-            Button(opened ? "Continue" : "Open") { app.permissionAction(.accessibility) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        case .screen:
-            texts(title: "Let me see your screen.", subtitle: "So I can point at things and draw on it for you.", top: 14)
-            Button(opened ? "Continue" : "Open") { app.permissionAction(.screen) }
-                .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 26))
-                .padding(.top, 20)
-        }
-    }
+/// Light bleeding in from the card's lower-left edge.
+private struct EdgeGlow: View {
+    let color: Color
 
-    private func texts(title: String, subtitle: String, top: CGFloat) -> some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.top, top)
-        .padding(.horizontal, 30)
-    }
-
-    private func cardBody(title: String, subtitle: String, button: String, icon: String? = nil, topPadding: CGFloat, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            texts(title: title, subtitle: subtitle, top: topPadding)
-            Button(action: action) {
-                HStack(spacing: 6) {
-                    if let icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)) }
-                    Text(button)
-                }
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Ellipse()
+                    .fill(color)
+                    .frame(width: 150, height: g.size.height * 1.15)
+                    .offset(x: -g.size.width / 2 - 20, y: g.size.height * 0.28)
+                    .blur(radius: 34)
+                    .opacity(0.75)
+                Ellipse()
+                    .fill(Color.white)
+                    .frame(width: 40, height: g.size.height * 0.55)
+                    .offset(x: -g.size.width / 2 - 6, y: g.size.height * 0.36)
+                    .blur(radius: 16)
+                    .opacity(0.35)
             }
-            .buttonStyle(CandyButtonStyle(height: 38, fontSize: 15, horizontalPadding: 24))
-            .padding(.top, 20)
+            .frame(width: g.size.width, height: g.size.height)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Progress ring with the step's symbol, like an activity gauge.
+private struct StepRing: View {
+    let symbol: String
+    let accent: Color
+    let progress: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: accent.opacity(0.6), radius: 5)
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(accent)
+        }
+        .frame(width: 42, height: 42)
+        .animation(.spring(response: 0.6, dampingFraction: 0.8), value: progress)
+    }
+}
+
+/// White pill for the notch setup cards.
+private struct NotchPillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PillBody(configuration: configuration)
+    }
+
+    private struct PillBody: View {
+        let configuration: Configuration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x111114))
+                .lineLimit(1)
+                .padding(.horizontal, 20)
+                .frame(height: 34)
+                .background(Capsule().fill(Color.white.opacity(hovering ? 1 : 0.94)))
+                .shadow(color: .white.opacity(hovering ? 0.25 : 0), radius: 8)
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .contentShape(Capsule())
+                .onHover { hovering = $0 }
+                .fixedSize()
+                .animation(.easeOut(duration: 0.15), value: hovering)
         }
     }
 }

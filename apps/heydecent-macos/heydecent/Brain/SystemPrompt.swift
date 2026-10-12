@@ -219,7 +219,7 @@ enum SystemPrompt {
             lines.append("The user circled something: image 1 is the whole screen with their loop in blue, image 2 is a close-up of what's inside the loop. Their question is about the close-up. Drawing tags still use image 1's pixel coordinates.")
         }
         switch mode {
-        case .voice: lines.append("They spoke this (speech recognition, may have small errors).")
+        case .voice: lines.append("They spoke this (speech recognition, may have small errors, like \"post\" for \"pause\" or \"cheer\" for \"sure\"): go with what they most likely meant instead of asking.")
         case .text: lines.append("They typed this in the text box.")
         }
         if let tourHint { lines.append(tourHint) }

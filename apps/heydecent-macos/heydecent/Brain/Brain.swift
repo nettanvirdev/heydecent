@@ -357,8 +357,9 @@ final class Brain {
         var markFloor = 0
         var refused = false
         var delegated = 0
-        // With the Mac tools on, the first sentence waits a moment: if all it does is announce an instant
-        // action ("pausing, then skipping ahead."), it's dropped and only the result is said.
+        // With the Mac tools on, what's written before the first tool call waits: if it only leads into instant
+        // actions ("pausing, then skipping ahead. paused and skipped."), it's dropped and only the result after
+        // them is said. A long reply (a real answer) is said as it comes.
         var holding = canControl
         var held: [ReplySegment] = []
         /// Dropped words' place in the raw reply, to cut them from what's saved.
@@ -369,7 +370,14 @@ final class Brain {
             held = []
             for seg in segments { speak(seg) }
         }
+        var saidSentences: Set<String> = []
         func speak(_ seg: ReplySegment) {
+            // The same sentence again (before and after a tool call): once is enough.
+            let key = seg.display.lowercased().filter { $0.isLetter || $0.isNumber }
+            if key.count > 12 {
+                guard !saidSentences.contains(key) else { mark("skipped repeat: \(seg.display)"); return }
+                saidSentences.insert(key)
+            }
             if !started {
                 started = true
                 beginReply()
@@ -389,8 +397,7 @@ final class Brain {
                 case .segment(let seg):
                     if holding {
                         held.append(seg)
-                        // A second sentence: it's a real answer, say it.
-                        if held.count >= 2 { flushHeld() }
+                        if held.reduce(0, { $0 + $1.display.count }) > 280 { flushHeld() }
                     } else {
                         speak(seg)
                     }

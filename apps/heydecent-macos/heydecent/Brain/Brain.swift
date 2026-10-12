@@ -357,21 +357,42 @@ final class Brain {
         var markFloor = 0
         var refused = false
         var delegated = 0
+        // With the Mac tools on, the first sentence waits a moment: if all it does is announce an instant
+        // action ("pausing, then skipping ahead."), it's dropped and only the result is said.
+        var holding = canControl
+        var held: [ReplySegment] = []
+        /// Dropped words' place in the raw reply, to cut them from what's saved.
+        var droppedRaw: [Range<Int>] = []
+        func flushHeld() {
+            holding = false
+            let segments = held
+            held = []
+            for seg in segments { speak(seg) }
+        }
+        func speak(_ seg: ReplySegment) {
+            if !started {
+                started = true
+                beginReply()
+            }
+            let id = enqueue(seg, speakAloud: speakAloud)
+            turnSentences.append((id, seg.display.lowercased()))
+            // A tag right before these words belongs to them.
+            if !pendingMarks.isEmpty {
+                marksForUtterance[id, default: []] += pendingMarks
+                pendingMarks = []
+                markFloor = turnSentences.count - 1
+            }
+        }
         func handle(_ events: [ReplyEvent]) {
             for event in events {
                 switch event {
                 case .segment(let seg):
-                    if !started {
-                        started = true
-                        beginReply()
-                    }
-                    let id = enqueue(seg, speakAloud: speakAloud)
-                    turnSentences.append((id, seg.display.lowercased()))
-                    // A tag right before these words belongs to them.
-                    if !pendingMarks.isEmpty {
-                        marksForUtterance[id, default: []] += pendingMarks
-                        pendingMarks = []
-                        markFloor = turnSentences.count - 1
+                    if holding {
+                        held.append(seg)
+                        // A second sentence: it's a real answer, say it.
+                        if held.count >= 2 { flushHeld() }
+                    } else {
+                        speak(seg)
                     }
                 case .remember(let file, let note):
                     mark("remember \(file)")
@@ -410,6 +431,7 @@ final class Brain {
                 var content: Data?
                 var stop: String?
                 var roundText = ""
+                let roundRawStart = parser.raw.count
                 for try await event in brain.stream(request, key: settings.key(for: brain.info.id)) {
                     guard gen == turnGeneration, !Task.isCancelled else { return }
                     switch event {
@@ -434,6 +456,7 @@ final class Brain {
                     nudges += 1
                     round += 1
                     handle(parser.finish())
+                    flushHeld()
                     mark("nudge: keep going")
                     request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
                     request.messages.append(LLMMessage(role: .user, parts: [.text("(You said you'd do that next: do it now with a tool call, don't describe it. If it's really all done, call mac__look and say so in one short sentence.)")]))
@@ -444,8 +467,21 @@ final class Brain {
                 request.forceTool = false
                 guard stop == "tool_use", !toolUses.isEmpty, let content, round < rounds else { break }
                 round += 1
-                // Say what's been written so far ("one sec, checking…") while the tools run.
+                // Say what's been written so far ("one sec, checking…") while the tools run; but words that only
+                // announce instant Mac actions (music, scripts, shortcuts) are dropped: the result says it.
                 handle(parser.finish())
+                if holding {
+                    let instant = toolUses.allSatisfy { ["mac__media", "mac__applescript", "mac__shortcut"].contains($0.name) }
+                    if instant, !held.isEmpty {
+                        mark("dropped announcement: \(held.map(\.display).joined(separator: " "))")
+                        droppedRaw.append(roundRawStart..<parser.raw.count)
+                        held = []
+                        holding = false
+                    } else {
+                        flushHeld()
+                    }
+                }
+                holding = false
                 mark("tools: \(toolUses.map(\.name).joined(separator: ", "))")
                 let cursor = CursorModel.shared
                 if !started { cursor.mode = .thinking }
@@ -459,6 +495,7 @@ final class Brain {
                 handle(parser.feed(" "))
             }
             handle(parser.finish())
+            flushHeld()
             // Tags after the last words belong to the last sentence: draw them when it plays,
             // so marks always come in the order they're talked about.
             // Tags bunched after the last words: each goes with the sentence that names it,
@@ -495,8 +532,11 @@ final class Brain {
 
         // Keep the exchange (text only; screenshots aren't kept), and compact in the background when it's grown.
         // What it really did goes with the words, so later turns don't doubt it when the screen has moved on.
+        var kept = Array(parser.raw)
+        for range in droppedRaw.reversed() where range.upperBound <= kept.count { kept.removeSubrange(range) }
+        let saved = String(kept).trimmingCharacters(in: .whitespacesAndNewlines)
         var entry = ChatEntry(role: .assistant, text: ReplyParser.stripActionNotes(replyText),
-                              wire: parser.raw.isEmpty ? "…" : ReplyParser.stripActionNotes(parser.raw))
+                              wire: saved.isEmpty ? "…" : ReplyParser.stripActionNotes(saved))
         if !control.log.isEmpty { entry.actions = control.log }
         store.appendToMain(entry)
         store.streamingReply = nil

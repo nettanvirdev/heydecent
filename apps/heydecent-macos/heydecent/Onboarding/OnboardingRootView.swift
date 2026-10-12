@@ -19,7 +19,6 @@ struct OnboardingRootView: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .environment(\.candyGlass, true)
         .scaleEffect(app.onboardingFlyAway ? 0.12 : 1, anchor: .center)
         .offset(y: app.onboardingFlyAway ? -WindowRegistry.onboardingSize.height * 0.62 : 0)
         .opacity(app.onboardingFlyAway ? 0 : 1)

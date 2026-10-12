@@ -39,18 +39,6 @@ struct BehindWindowBlur: NSViewRepresentable {
     }
 }
 
-/// Lets a subtree opt into the translucent "glass" variant of the candy button.
-private struct CandyGlassKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var candyGlass: Bool {
-        get { self[CandyGlassKey.self] }
-        set { self[CandyGlassKey.self] = newValue }
-    }
-}
-
 /// Soft drop shadow drawn only *outside* a shape, so it never darkens translucent glass.
 struct OutsideShadow<S: Shape>: View {
     let shape: S

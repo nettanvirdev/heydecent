@@ -101,8 +101,45 @@ struct SegmentedProgress: View {
 struct SpeechChip: View {
     let text: String
     var active = false
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
+        if light { lightChip } else { peachChip }
+    }
+
+    /// On the light setup card: a white speech bubble with a gradient waveform; glows blue while listening.
+    private var lightChip: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let gradient = LinearGradient(colors: [Color(hex: 0xEE8CC6), Color(hex: 0xA48BEB), Color(hex: 0x6FA8F5)],
+                                      startPoint: .leading, endPoint: .trailing)
+        return HStack(spacing: 9) {
+            Image(systemName: "waveform")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(gradient)
+                .symbolEffect(.variableColor.iterative, isActive: active)
+            Text(text)
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(Ink.primary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(
+            shape.fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        )
+        .overlay(shape.strokeBorder(active ? Color(hex: 0x6FA8F5) : Color.black.opacity(0.06), lineWidth: active ? 1.5 : 1))
+        .shadow(color: Color(hex: 0x6FA8F5).opacity(active ? 0.45 : 0), radius: 10)
+        .overlay(alignment: .top) {
+            Triangle()
+                .fill(Color.white)
+                .frame(width: 14, height: 7)
+                .offset(y: -6.5)
+        }
+        .animation(.easeOut(duration: 0.2), value: active)
+    }
+
+    private var peachChip: some View {
         HStack(spacing: 8) {
             Image(systemName: "waveform")
                 .font(.system(size: 12, weight: .semibold))

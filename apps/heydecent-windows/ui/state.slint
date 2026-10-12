@@ -4,12 +4,13 @@
 import { ArtifactData } from "kit/artifacts.slint";
 export { ArtifactData }
 
-export enum Phase { onboarding, notch-setup, intro, tour, main }
+export enum Phase { onboarding, notch-setup, tour, main }
 export enum NotchMode { idle, card, text-mode, peek, home }
-export enum NotchCard { live, permission, all-set, show-around }
+export enum NotchCard { live, permission, all-set }
 export enum Voice { idle, listening, thinking, speaking }
 export enum CursorMode { pointer, listening, thinking }
-export enum Modal { none, new-buddy, edit-character, custom-connector, whats-new, feedback, bug, coming-soon }
+export enum Modal { none, new-buddy, edit-character, custom-connector, whats-new, feedback, bug, coming-soon,
+    confirm-clear-history, new-agent-task, confirm-delete-session }
 
 // role: 0 user, 1 agent, 2 activity
 export struct Message {
@@ -55,6 +56,13 @@ export struct Integration {
     connected: bool,
 }
 
+// A recent question and its answer, for the peek.
+export struct Recent {
+    question: string,
+    answer: string,
+    when: string,
+}
+
 export struct Language {
     name: string,
     native: string,
@@ -69,12 +77,38 @@ export global AgentStatus {
     }
 }
 
+// One drawn mark, ready to paint (screen DIPs). Everything optional is empty / false when unused.
+export struct MarkView {
+    stroke: string,             // the pen line, trimmed to how far it has got
+    stroke-width: length,
+    glow: bool,
+    color: color,
+    fill: string,               // a filled shape: box tint, highlight band, spotlight scrim
+    fill-color: color,
+    evenodd: bool,
+    tap: bool,                  // a rippling dot at (x, y)
+    alpha: float,
+    x: length,
+    y: length,
+    pill: bool,                 // the label pill, centered at (pill-x, pill-y)
+    pill-x: length,
+    pill-y: length,
+    text: string,
+    number: int,                // 0: no number
+    pill-color: color,
+    pill-shown: bool,
+    note: bool,                 // a sticky note pinned at (x, y), its card's left edge at note-x, centered on note-y
+    note-x: length,
+    note-y: length,
+    note-shown: bool,
+}
+
 export global S {
     // ── phase & onboarding ────────────────────────────────────────────────
     in property <Phase> phase;
-    in property <int> onboarding-step;          // 0 welcome, 1 source, 2 style, 3 hello
-    in property <int> selected-source: -1;
-    in-out property <int> character-style;      // 0 Dreamy Cloud, 1 Puff Pals
+    // Buddies (agents, suggestions, the stack, the interview) are off unless launched with -buddies
+    in property <bool> buddies;
+    in property <int> onboarding-step;          // 0 welcome, 1 hello
     in property <bool> fly-away;
     in property <float> fly: 0;                 // 0 → 1 while the card flies up into the notch
     in property <length> card-w: 440px;
@@ -99,15 +133,11 @@ export global S {
     in property <float> home-grow;              // 0 → 1 as Home grows out of the notch
     in property <bool> home-shown;
 
-    // ── intro video ───────────────────────────────────────────────────────
-    in property <bool> intro-visible;
-    in property <int> intro-caption;
-    in property <float> intro-progress;
-    in property <length> intro-x;
-    in property <length> intro-y;
 
     // ── tour ──────────────────────────────────────────────────────────────
     in property <int> tour-step;                // 0 hear … 6 one more
+    in property <int> tour-count: 5;            // steps in this tour (7 with Buddies)
+    in property <int> tour-index;               // where tour-step sits among them
     in property <[bool]> tour-done: [false, false, false, false, false, false, false];
     in property <string> tour-status: "waiting for you...";
     in-out property <bool> music-on: true;
@@ -131,7 +161,8 @@ export global S {
     in property <int> selected-index;           // in visible-agents, so the sidebar can scroll to it
     in property <Agent> current-agent;          // the selected Buddy, whole
     in property <bool> route-settings;
-    in property <int> section: 0;               // 0 general … 7 integrations
+    in property <bool> route-chat;              // the conversation (main or an agent session)
+    in property <int> section: 0;               // settings/settings.slint lists them
     in-out property <bool> profile-open;
     in property <ArtifactData> preview;
     in property <bool> preview-open;
@@ -148,6 +179,7 @@ export global S {
     in-out property <bool> chat-typing;
     in property <bool> holding-talk;
     in property <int> unread-count;
+    in property <[Recent]> recent;              // the peek's recent questions (newest first, three at most)
 
     // ── top right ─────────────────────────────────────────────────────────
     in property <[Agent]> stack;
@@ -202,33 +234,29 @@ export global S {
     in property <string> ink-core;              // SVG commands of the tapered ribbon
     in property <string> ink-glow;
     in property <string> ink-halo;
-    in property <bool> annotation-visible;
-    in property <string> ann-circle;            // the wobbly loop, trimmed to progress (SVG commands)
-    in property <string> ann-arrow;
-    in property <length> ann-x;
-    in property <length> ann-y;
-    in property <length> ann-rx;
-    in property <length> ann-ry;
-    in property <string> ann-label;
-    in property <float> ann-progress;
-    in property <bool> ann-flip;
-    in property <length> ann-label-x;
-    in property <length> ann-label-y;
+    // the marks drawn for the current answer (src/cursor.rs + src/marks.rs), faded out together
+    in property <[MarkView]> marks;
+    in property <bool> marks-visible: true;
+    // the speech bubble's top-left (beside the cursor, clear of the marks); flip: hangs to the left
+    in property <length> bubble-x;
+    in property <length> bubble-y;
+    in property <bool> bubble-flip;
+    // a ring where it just clicked (phase 0…1, below 0: none)
+    in property <length> pulse-x;
+    in property <length> pulse-y;
+    in property <float> pulse-phase: -1;
+    // the pointer is over an open notch panel: the companion steps aside
+    in property <bool> cursor-over-notch;
 
     // ── what the UI asks Rust to do ───────────────────────────────────────
     pure callback blank(string) -> bool;        // only whitespace?
     callback get-started();
-    callback pick-source(int);
-    callback onboarding-back();
-    callback style-continue();
     callback give-me-a-home();
     callback lets-start();
     callback permission-action();
     callback skip-step();
     callback start-setup-over();
     callback meet();
-    callback show-me-around();
-    callback skip-intro();
     callback tour-next();
     callback tour-back();
     callback skip-tour();
@@ -238,6 +266,7 @@ export global S {
     callback drag-onboarding();
 
     callback notch-clicked();
+    callback open-chat();
     callback open-home(string);
     callback open-settings(int);
     callback set-section(int);

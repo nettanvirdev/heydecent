@@ -1,12 +1,12 @@
-// The overlay: companion cursor, its speech bubble, the freehand ink, drawn annotations, and the
-// founder intro card that rides along under the pointer (06-cursor-overlay-and-drawing.md;
-// macOS CursorOverlayView.swift, IntroAndHelperViews.swift). Never takes clicks except the intro's Skip.
+// The overlay: companion cursor, its speech bubble, the freehand ink and the marks it draws
+// (macOS Overlay/CursorOverlayView.swift). Never takes clicks. Rust lays everything out (src/cursor.rs,
+// src/marks.rs); this only paints it.
 
 import { Theme, Palettes, Motion } from "tokens.slint";
-import { Icon, Icons } from "icons.slint";
-import { PointerTriangle } from "kit/art.slint";
 import { CursorBubble } from "kit/bubbles.slint";
-import { S, CursorMode } from "state.slint";
+import { CursorGlyph, CursorStyles } from "kit/cursorglyph.slint";
+import { S, CursorMode, MarkView } from "state.slint";
+import { St } from "settings/state.slint";
 
 // Strokes in screen coordinates: viewbox = the overlay's own size, so path units are DIPs.
 component ScreenPath inherits Path {
@@ -25,24 +25,32 @@ component CompanionCursor {
     in property <CursorMode> mode;
     in property <color> color;
     private property <float> t: animation-tick() / 1s;
+    private property <bool> pointer: root.mode == CursorMode.pointer;
     width: 22px;
     height: 22px;
 
     // each mode morphs in with scale + fade
-    PointerTriangle {
-        color: root.color;
-        opacity: root.mode == CursorMode.pointer ? 1 : 0;
-        transform-scale: root.mode == CursorMode.pointer ? 1 : 0.4;
-        animate opacity, transform-scale { duration: 300ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
-    }
     Rectangle {
-        opacity: root.mode == CursorMode.listening ? 1 : 0;
-        transform-scale: root.mode == CursorMode.listening ? 1 : 0.4;
-        animate opacity, transform-scale { duration: 300ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+        opacity: root.pointer ? 1 : 0;
+        transform-scale: root.pointer ? 1 : 0.4;
+        animate opacity, transform-scale { duration: 250ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+        visible: self.opacity > 0;
+        CursorGlyph {
+            style: St.cursor-style;
+            color: root.color;
+            scale: CursorStyles.scale(St.cursor-size);
+            custom: St.custom-cursor;
+            has-custom: St.has-custom-cursor;
+        }
+    }
+    // the wave stays on while the brain thinks, until the reply starts
+    Rectangle {
+        opacity: root.pointer ? 0 : 1;
+        transform-scale: (root.pointer ? 0.4 : 1) * CursorStyles.scale(St.cursor-size);
+        animate opacity { duration: 250ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
         visible: self.opacity > 0;
         width: 4 * 3px + 3 * 2px;
         height: 16px;
-        drop-shadow-color: transparent;
         for i in 4: Rectangle {
             x: i * 5px;
             width: 3px;
@@ -54,137 +62,141 @@ component CompanionCursor {
             drop-shadow-blur: 4px;
         }
     }
-    Path {
-        width: 13px;
-        height: 13px;
-        viewbox-width: 13;
-        viewbox-height: 13;
-        // a ring trimmed to 72 %, spinning at 7 rad/s
-        commands: "M 6.5 1.25 A 5.25 5.25 0 1 1 1.65 8.53";
-        fill: transparent;
-        stroke: root.color;
-        stroke-width: 2.5px;
-        stroke-line-cap: round;
-        transform-rotation: root.t * 7 * 1rad;
-        opacity: root.mode == CursorMode.thinking ? 1 : 0;
-        animate opacity { duration: 300ms; }
-        visible: self.opacity > 0;
+}
+
+// "Click here": a dot with rings rippling out.
+component TapRipple {
+    in property <color> color;
+    private property <float> t: animation-tick() / 1s;
+    width: 70px;
+    height: 70px;
+    for i in 2: Rectangle {
+        property <float> phase: Math.mod(root.t / 1.4 + i * 0.5, 1);
+        width: (14 + 46 * self.phase) * 1px;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: 2.5px;
+        border-color: root.color;
+        opacity: 1 - self.phase;
+    }
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.color;
+        drop-shadow-color: root.color.with-alpha(0.8);
+        drop-shadow-blur: 6px;
     }
 }
 
-// The founder's intro video, with captions on top and a Skip pill.
-component IntroCard {
-    private property <float> t: animation-tick() / 1s;
-    width: 380px;
-    height: 280px;
-    property <[string]> captions: [
-        "(=^·^=) good morning! today's to-do list doesn't stand a chance.",
-        "hi, i'm the founder. thanks for giving this little buddy a home.",
-        "it lives in your notch and listens while you hold two keys.",
-        "it can see your screen, point at things, and draw on it.",
-        "and while we talk, it's already spinning up a few helpers for you.",
-    ];
-    // pops in from the top-left
-    private property <bool> on;
-    init => { self.on = true; }
-    opacity: root.on ? 1 : 0;
-    transform-origin: { x: 0, y: 0 };
-    transform-scale: root.on ? 1 : 0.85;
-    animate opacity, transform-scale { duration: 560ms; easing: Motion.spring; }
-
-    video := Rectangle {
-        y: 26px;
-        height: 196px;
-        border-radius: 12px;
-        clip: true;
-        drop-shadow-color: #00000080;
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 8px;
-        // stand-in for the founder video: warm room, soft light, a speaker who nods along
-        Rectangle { background: @linear-gradient(225deg, #E7C27E 0%, #B9884A 50%, #5C4128 100%); }
-        Rectangle {
-            x: parent.width / 2 + 240px - 55px;
-            y: parent.height / 2 - 40px - 75px;
-            width: 110px;
-            height: 150px;
-            background: #F4E8CF8c;
-        }
-        Rectangle {
-            x: parent.width / 2 + 80px - 85px;
-            y: parent.height / 2 + 30px - 82px + 16px;
-            width: 170px;
-            height: 164px;
-            Rectangle {
-                y: 1.5px * Math.sin(root.t * 7 * 1rad);
-                width: 74px;
-                height: 74px;
-                x: (parent.width - 74px) / 2;
-                border-radius: 37px;
-                background: #3A2A1E;
-            }
-            Rectangle {
-                y: 68px;
-                height: 90px;
-                border-radius: 40px;
-                background: #1E1A18;
-            }
-        }
-        // "🔊 Our founder says hi"
-        Rectangle {
-            x: 10px;
-            y: parent.height - 16px - self.height;
-            width: label.preferred-width + 16px + 16px;
-            height: 22px;
-            border-radius: 11px;
-            background: #00000059;
-            HorizontalLayout {
-                padding-left: 8px;
-                spacing: 6px;
-                Icon { y: (parent.height - self.height) / 2; glyph: { s: Icons.speaker.s, f: Icons.speaker-body-fill.f }; size: 12px; color: #ffffffe6; stroke-width: 1.4px; }
-                label := Text { text: "Our founder says hi"; font-size: 10.5px; font-weight: 600; color: #ffffffe6; vertical-alignment: center; }
-            }
-        }
-        // progress along the bottom edge
-        Rectangle {
-            x: 0;
-            y: parent.height - 3px;
-            width: parent.width * S.intro-progress;
-            height: 3px;
-            border-radius: 1.5px;
-            background: Theme.cursor-blue;
-        }
-        Rectangle { border-radius: 12px; border-width: 1px; border-color: #ffffff2e; }
-        // Skip
-        skip := Rectangle {
-            x: parent.width - 10px - self.width;
-            y: parent.height - 14px - self.height;
-            width: skip-label.preferred-width + 18px;
-            height: 22px;
-            border-radius: 11px;
-            background: skip-touch.has-hover ? #000000a0 : #00000073;
-            accessible-role: button;
-            accessible-label: "Skip";
-            skip-label := Text { text: "Skip"; font-size: 11px; font-weight: 600; color: white; }
-            skip-touch := TouchArea { mouse-cursor: pointer; clicked => { S.skip-intro(); } }
+component MarkPaint {
+    in property <MarkView> m;
+    in property <length> w;
+    in property <length> h;
+    if root.m.fill != "": ScreenPath {
+        w: root.w;
+        h: root.h;
+        commands: root.m.fill;
+        fill: root.m.fill-color;
+        fill-rule: root.m.evenodd ? FillRule.evenodd : FillRule.nonzero;
+    }
+    // the pen line with a soft glow (wider, fainter copies stand in for a blur)
+    if root.m.stroke != "" && root.m.glow: Rectangle {
+        for layer in [{ w: 6px, a: 0.14 }, { w: 3px, a: 0.28 }]: ScreenPath {
+            w: root.w;
+            h: root.h;
+            commands: root.m.stroke;
+            fill: transparent;
+            stroke: root.m.color.with-alpha(layer.a);
+            stroke-width: root.m.stroke-width + layer.w;
+            stroke-line-cap: round;
+            stroke-line-join: round;
         }
     }
-    // caption bubble overlapping the top of the video
-    caption := Rectangle {
-        y: 0;
-        width: parent.width - 26px;
-        height: caption-text.preferred-height + 14px;
-        border-radius: 7px;
-        background: Theme.intro-caption;
-        drop-shadow-color: Theme.cursor-blue.with-alpha(0.5);
+    if root.m.stroke != "": ScreenPath {
+        w: root.w;
+        h: root.h;
+        commands: root.m.stroke;
+        fill: transparent;
+        stroke: root.m.color;
+        stroke-width: root.m.stroke-width;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    if root.m.tap: TapRipple {
+        x: root.m.x - self.width / 2;
+        y: root.m.y - self.height / 2;
+        color: root.m.color;
+        opacity: root.m.alpha;
+    }
+    // a sticky note: a short sentence on a card, pinned with a small dot
+    if root.m.note: Rectangle {
+        Rectangle {
+            x: root.m.x - 4.5px;
+            y: root.m.y - 4.5px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            background: root.m.color;
+            drop-shadow-color: root.m.color.with-alpha(0.8);
+            drop-shadow-blur: 4px;
+        }
+        card := Rectangle {
+            x: root.m.note-x;
+            y: root.m.note-y - self.height / 2;
+            width: 220px;
+            height: note-text.preferred-height + 18px;
+            border-radius: 12px;
+            background: #FFF6C9;
+            drop-shadow-color: #00000059;
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 4px;
+            opacity: root.m.note-shown ? 1 : 0;
+            transform-scale: root.m.note-shown ? 1 : 0.7;
+            transform-origin: { x: root.m.note-x < root.m.x ? self.width : 0, y: self.height / 2 };
+            animate opacity, transform-scale { duration: 350ms; easing: Motion.bouncy; }
+            note-text := Text {
+                x: 12px;
+                y: 9px;
+                width: parent.width - 24px;
+                text: root.m.text;
+                font-size: 13px;
+                font-weight: 600;
+                color: #16141C;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.m.pill: pill := Rectangle {
+        x: root.m.pill-x - self.width / 2;
+        y: root.m.pill-y - self.height / 2;
+        animate x, y { duration: 400ms; easing: Motion.spring; }
+        width: row.preferred-width;
+        height: 28px;
+        border-radius: 8px;
+        background: root.m.pill-color;
+        drop-shadow-color: root.m.color.with-alpha(0.6);
         drop-shadow-blur: 8px;
-        caption-text := Text {
-            x: 10px;
-            width: parent.width - 20px;
-            text: root.captions[Math.min(4, S.intro-caption)];
-            font-size: 13px;
-            font-weight: 600;
-            color: white;
-            wrap: word-wrap;
+        opacity: root.m.pill-shown ? 1 : 0;
+        transform-scale: root.m.pill-shown ? 1 : 0.6;
+        animate opacity, transform-scale { duration: 350ms; easing: Motion.bouncy; }
+        row := HorizontalLayout {
+            padding-left: root.m.number > 0 ? 5px : 12px;
+            padding-right: 12px;
+            spacing: 7px;
+            if root.m.number > 0: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 19px;
+                    height: 19px;
+                    border-radius: 9.5px;
+                    background: white;
+                    Text { text: root.m.number; font-size: 11.5px; font-weight: 900; color: root.m.pill-color; }
+                }
+            }
+            if root.m.text != "": Text { text: root.m.text; font-size: 13px; font-weight: 700; color: white; vertical-alignment: center; }
         }
     }
 }
@@ -201,54 +213,41 @@ export component Overlay {
         ScreenPath { w: root.screen-w; h: root.screen-h; commands: S.ink-core; fill: root.c; }
     }
 
-    // drawn annotation: wobbly loop, arrow, label pill
-    ann := Rectangle {
-        opacity: S.annotation-visible ? 1 : 0;
+    // what it drew for this answer
+    Rectangle {
+        opacity: S.marks-visible ? 1 : 0;
         animate opacity { duration: 300ms; easing: ease-out; }
-        visible: self.opacity > 0;
-        for layer in [{ w: 9px, a: 0.14 }, { w: 6px, a: 0.28 }, { w: 3px, a: 1.0 }]: Rectangle {
-            ScreenPath {
-                w: root.screen-w; h: root.screen-h;
-                commands: S.ann-circle;
-                fill: transparent;
-                stroke: root.c.with-alpha(layer.a);
-                stroke-width: layer.w;
-                stroke-line-cap: round;
-                stroke-line-join: round;
-            }
-            if S.ann-arrow != "": ScreenPath {
-                w: root.screen-w; h: root.screen-h;
-                commands: S.ann-arrow;
-                fill: transparent;
-                stroke: root.c.with-alpha(layer.a);
-                stroke-width: layer.w;
-                stroke-line-cap: round;
-                stroke-line-join: round;
-            }
-        }
-        label := Rectangle {
-            property <bool> popped: S.ann-progress > 0.5;
-            width: label-text.preferred-width + 24px;
-            height: 28px;
-            x: S.ann-label-x - self.width / 2;
-            y: S.ann-label-y - self.height / 2;
-            border-radius: 7px;
-            background: Theme.bubble-blue;
-            border-width: 1px;
-            border-color: #ffffff59;
-            drop-shadow-color: root.c.with-alpha(0.6);
-            drop-shadow-blur: 8px;
-            opacity: self.popped ? 1 : 0;
-            transform-scale: self.popped ? 1 : 0.6;
-            animate opacity, transform-scale { duration: 350ms; easing: Motion.bouncy; }
-            label-text := Text { text: S.ann-label; font-size: 13px; font-weight: 700; color: white; }
-        }
+        visible: S.marks.length > 0;
+        for m in S.marks: MarkPaint { x: 0; y: 0; width: root.screen-w; height: root.screen-h; m: m; w: root.screen-w; h: root.screen-h; }
     }
 
-    // the intro card follows the pointer
-    if S.intro-visible: IntroCard {
-        x: S.intro-x;
-        y: S.intro-y;
+    // where it just clicked: one ring that grows and fades
+    if S.pulse-phase >= 0: Rectangle {
+        x: S.pulse-x;
+        y: S.pulse-y;
+        width: 0;
+        height: 0;
+        Rectangle {
+            width: (12 + 42 * S.pulse-phase) * 1px;
+            height: self.width;
+            x: -self.width / 2;
+            y: -self.height / 2;
+            border-radius: self.width / 2;
+            border-width: 3px;
+            border-color: root.c;
+            opacity: 1 - S.pulse-phase;
+        }
+        Rectangle {
+            x: -5px;
+            y: -5px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: root.c;
+            opacity: 0.9 * (1 - S.pulse-phase);
+            drop-shadow-color: root.c.with-alpha(0.8);
+            drop-shadow-blur: 6px;
+        }
     }
 
     // the companion cursor and its bubble
@@ -257,18 +256,22 @@ export component Overlay {
         y: S.cursor-y + 9px - 11px;
         mode: S.cursor-mode;
         color: root.c;
+        opacity: S.cursor-over-notch ? 0 : 1;
+        animate opacity { duration: 150ms; }
     }
     bubble := CursorBubble {
-        x: S.cursor-x + 10px;
-        y: S.cursor-y + 24px;
+        // beside the cursor, on a side where it doesn't cover the drawings (or run off screen)
+        x: S.bubble-x + (S.bubble-flip ? 310px - self.width : 0);
+        y: S.bubble-y;
+        animate x, y { duration: 200ms; easing: ease-out; }
         width: self.preferred-width;
         height: self.preferred-height;
         text: S.bubble;
         visible: S.cursor-shown && S.bubble != "" && self.opacity > 0;
         opacity: S.bubble-visible ? 1 : 0;
-        transform-origin: { x: 0, y: 0 };
+        transform-origin: { x: S.bubble-flip ? self.width : 0, y: 0 };
         transform-scale: S.bubble-visible ? 1 : 0.9;
-        animate opacity { duration: S.bubble-visible ? 300ms : 300ms; easing: S.bubble-visible ? Motion.spring : ease-out; }
+        animate opacity { duration: 300ms; easing: S.bubble-visible ? Motion.spring : ease-out; }
         animate transform-scale { duration: S.bubble-visible ? 300ms : 0ms; easing: Motion.spring; }
     }
 }

@@ -1,0 +1,295 @@
+// Settings → Tools (macOS ToolsPage.swift): MCP servers and OpenAPI specs that HeyDecent and its agents can use.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { WhitePill } from "../kit/buttons.slint";
+import { SectionLabel, SettingsGroup, SettingsRow, Divider, GroupBackground, CandyToggle } from "../kit/controls.slint";
+import { Accent } from "../kit/notchstyle.slint";
+import { S } from "../state.slint";
+import { St, ToolServerRow } from "state.slint";
+import { Note, Header, Pills, FormField, InsetEditor, GhostButton } from "common.slint";
+
+component Caption inherits Text {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #ffffff8c;
+}
+
+// A checkbox ("Keep these values in Credential Manager").
+component Check {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled();
+    height: 18px;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    HorizontalLayout {
+        spacing: 7px;
+        Rectangle {
+            width: 15px; height: 15px; y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.checked ? Accent.current : #ffffff14;
+            border-width: root.checked ? 0 : 1px;
+            border-color: #ffffff40;
+            if root.checked: Icon { glyph: Icons.checkmark; size: 11px; color: black; stroke-width: 3px; }
+        }
+        Text { text: root.text; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(); } }
+}
+
+// The add form and the edit form share this; the page binds it to St.a-* or St.e-*.
+component ToolForm inherits VerticalLayout {
+    in property <bool> editing;
+    in-out property <int> kind;
+    in-out property <string> name;
+    in-out property <string> url;
+    in-out property <string> header-name;
+    in-out property <string> header-value;
+    in-out property <string> command;
+    in-out property <string> env;
+    in-out property <bool> env-secret;
+    in-out property <int> spec;
+    in-out property <string> spec-url;
+    in-out property <string> spec-text;
+    in-out property <string> base-url;
+    in-out property <int> auth;
+    in-out property <string> auth-header;
+    in-out property <string> auth-value;
+    in property <bool> working;
+    in property <string> error;
+    in property <string> added;
+    in property <bool> save-anyway;
+    private property <bool> complete: root.kind == 0 ? !S.blank(root.url)
+        : root.kind == 1 ? !S.blank(root.command)
+        : (root.spec == 0 ? !S.blank(root.spec-url) : !S.blank(root.spec-text)) && (root.auth != 1 || !S.blank(root.auth-header));
+    spacing: 12px;
+
+    function submit() { if root.complete && !root.working { St.tool-submit(root.editing); } }
+    function changed() { St.form-changed(root.editing); }
+
+    if !root.editing: HorizontalLayout {
+        alignment: start;
+        Pills { options: ["MCP · URL", "MCP · command", "OpenAPI"]; selected <=> root.kind; pill-height: 28px; picked => { root.changed(); } }
+    }
+    FormField {
+        label: "Name";
+        placeholder: root.kind == 0 ? "Brave Search" : root.kind == 1 ? "Filesystem" : "Docs API";
+        text <=> root.name;
+        accepted => { root.submit(); }
+    }
+    if root.kind == 0: FormField { label: "Server URL"; placeholder: "https://example.com/mcp"; text <=> root.url; mono: true; accepted => { root.submit(); } }
+    if root.kind == 0: HorizontalLayout {
+        spacing: 8px;
+        FormField { width: 180px; label: "Header (optional)"; placeholder: "Authorization"; text <=> root.header-name; mono: true; accepted => { root.submit(); } }
+        FormField { label: "Value"; placeholder: "Bearer …"; text <=> root.header-value; mono: true; password: true; accepted => { root.submit(); } }
+    }
+    if root.kind == 1: FormField {
+        label: "Command"; placeholder: "npx -y @modelcontextprotocol/server-everything"; text <=> root.command; mono: true;
+        accepted => { root.submit(); }
+    }
+    if root.kind == 1: VerticalLayout {
+        spacing: 5px;
+        Caption { text: "Environment (optional, one KEY=value per line)"; }
+        InsetEditor { height: 64px; mono: true; font-size: 12px; placeholder: "API_KEY=…"; text <=> root.env; }
+        Check { text: "Keep these values in Credential Manager"; checked <=> root.env-secret; }
+    }
+    if root.kind == 2: HorizontalLayout {
+        alignment: start;
+        Pills { options: ["From a URL", "Paste JSON"]; selected <=> root.spec; pill-height: 24px; font-size: 12px; padding-x: 11px; }
+    }
+    if root.kind == 2 && root.spec == 0: FormField {
+        label: "Spec URL (JSON or YAML)"; placeholder: "https://api.example.com/openapi.json"; text <=> root.spec-url; mono: true;
+        accepted => { root.submit(); }
+    }
+    if root.kind == 2 && root.spec == 1: VerticalLayout {
+        spacing: 5px;
+        Caption { text: "Spec (JSON or YAML)"; }
+        InsetEditor { height: 120px; mono: true; font-size: 12px; placeholder: "{ \"openapi\": \"3.1.0\", … }"; text <=> root.spec-text; }
+    }
+    if root.kind == 2: FormField { label: "Base URL (optional)"; placeholder: "Uses the spec's first server"; text <=> root.base-url; mono: true; accepted => { root.submit(); } }
+    if root.kind == 2: VerticalLayout {
+        spacing: 5px;
+        Caption { text: "Auth"; }
+        HorizontalLayout {
+            alignment: start;
+            Pills { options: ["No auth", "API key header", "Bearer token"]; selected <=> root.auth; pill-height: 24px; font-size: 12px; padding-x: 11px; }
+        }
+    }
+    if root.kind == 2 && root.auth == 1: HorizontalLayout {
+        spacing: 8px;
+        FormField { width: 180px; label: "Header"; placeholder: "X-API-Key"; text <=> root.auth-header; mono: true; accepted => { root.submit(); } }
+        FormField { label: "Key"; placeholder: "Your API key"; text <=> root.auth-value; mono: true; password: true; accepted => { root.submit(); } }
+    }
+    if root.kind == 2 && root.auth == 2: FormField {
+        label: "Token"; placeholder: "Your token"; text <=> root.auth-value; mono: true; password: true;
+        accepted => { root.submit(); }
+    }
+    if root.error != "": Text { text: root.error; font-size: 11.5px; color: Theme.destructive; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        WhitePill {
+            y: (parent.height - self.height) / 2;
+            text: root.working ? "Testing…" : root.editing ? "Save changes" : "Add";
+            height: 30px; font-size: 13px; padding-x: 18px;
+            enabled: !root.working && root.complete;
+            opacity: root.complete ? 1 : 0.5;
+            clicked => { root.submit(); }
+        }
+        if root.save-anyway && !root.working: GhostButton { text: "Save anyway"; button-height: 30px; clicked => { St.tool-save-anyway(root.editing); } }
+        if root.editing: GhostButton { text: "Cancel"; button-height: 30px; clicked => { St.tool-close-edit(); } }
+        if root.added != "": Text { text: root.added; font-size: 11.5px; font-weight: 500; color: Theme.cursor-green; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        if !root.editing: Text {
+            text: root.kind == 0 ? "Streamable HTTP MCP servers." : root.kind == 1 ? "Runs through your PATH (npx, uvx, node…)." : "Each operation becomes a tool; GET ones count as read-only.";
+            font-size: 11px; color: #ffffff61; vertical-alignment: center; horizontal-alignment: right; wrap: word-wrap;
+            max-width: 220px;
+        }
+    }
+}
+
+component ToolServerCard inherits VerticalLayout {
+    in property <ToolServerRow> server;
+    private property <bool> show-tools;
+  SettingsGroup {
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        Rectangle {
+            width: 26px;
+            Icon {
+                glyph: root.server.kind == 0 ? Icons.network : root.server.kind == 1 ? Icons.terminal-fill : Icons.braces;
+                size: 16px; color: Accent.current; stroke-width: 2px;
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            alignment: center;
+            Text { text: root.server.name; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle { width: 6px; height: 6px; y: (parent.height - self.height) / 2; border-radius: 3px; background: root.server.status-color; }
+                Text {
+                    text: root.server.status-line;
+                    font-size: 11.5px;
+                    color: root.server.failed ? Theme.destructive : Theme.text-tertiary-13;
+                    overflow: elide;
+                }
+            }
+        }
+        Text { text: "Enabled"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+        VerticalLayout { alignment: center; CandyToggle { on: root.server.enabled; toggled(v) => { St.tool-enabled(root.server.id, v); } } }
+    }
+    Divider { }
+    SettingsRow {
+        title: "Trusted";
+        subtitle: root.server.trusted ? "Every tool runs, including ones that change things." : "Only read-only tools like search and fetch run.";
+        CandyToggle { on: root.server.trusted; toggled(v) => { St.tool-trusted(root.server.id, v); } }
+    }
+    if root.server.tools.length > 0: Divider { }
+    if root.server.tools.length > 0: VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        Rectangle {
+            height: 18px;
+            HorizontalLayout {
+                spacing: 6px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    glyph: Icons.chevron-right; size: 10px; color: Theme.text-secondary; stroke-width: 3px;
+                    transform-rotation: root.show-tools ? 90deg : 0deg;
+                    animate transform-rotation { duration: 200ms; easing: ease-in-out; }
+                }
+                Text { text: root.server.tools-label; font-size: 12.5px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                Text { text: root.server.read-only-note; font-size: 11.5px; color: Theme.text-tertiary-13; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { root.show-tools = !root.show-tools; } }
+        }
+        if root.show-tools: VerticalLayout {
+            padding-left: 16px;
+            spacing: 6px;
+            for t in root.server.tools: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: t.name; font-size: 12px; font-family: Theme.mono;
+                    color: #ffffff.with-alpha(root.server.trusted || t.read-only ? 0.85 : 0.4);
+                    vertical-alignment: center; overflow: elide;
+                }
+                if t.read-only: Rectangle {
+                    height: 16px;
+                    width: ro.preferred-width + 12px;
+                    border-radius: 8px;
+                    background: Accent.current.with-alpha(0.14);
+                    ro := Text { text: "READ-ONLY"; font-size: 9px; font-weight: 700; letter-spacing: 0.8px; color: Accent.current; }
+                }
+            }
+        }
+    }
+    Divider { }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        WhitePill {
+            y: (parent.height - self.height) / 2;
+            text: root.server.test-title; height: 28px; font-size: 12.5px; padding-x: 14px;
+            enabled: root.server.can-test;
+            opacity: root.server.enabled ? 1 : 0.5;
+            clicked => { St.tool-test(root.server.id); }
+        }
+        Text { text: root.server.detail; font-size: 11.5px; font-family: Theme.mono; color: #ffffff66; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0; }
+        GhostButton {
+            text: root.server.editing ? "Close" : "Edit"; icon: Icons.pencil;
+            clicked => { if root.server.editing { St.tool-close-edit(); } else { St.tool-edit(root.server.id); } }
+        }
+        GhostButton { text: "Remove"; icon: Icons.trash; fg: Theme.cursor-red; clicked => { St.tool-remove(root.server.id); } }
+    }
+    if root.server.editing: VerticalLayout {
+        padding: 14px;
+        ToolForm {
+            editing: true;
+            kind <=> St.e-kind; name <=> St.e-name; url <=> St.e-url; header-name <=> St.e-header-name; header-value <=> St.e-header-value;
+            command <=> St.e-command; env <=> St.e-env; env-secret <=> St.e-env-secret; spec <=> St.e-spec; spec-url <=> St.e-spec-url;
+            spec-text <=> St.e-spec-text; base-url <=> St.e-base-url; auth <=> St.e-auth; auth-header <=> St.e-auth-header;
+            auth-value <=> St.e-auth-value;
+            working: St.e-working; error: St.e-error; added: St.e-added; save-anyway: St.e-save-anyway;
+        }
+    }
+  }
+}
+
+export component ToolsPage inherits VerticalLayout {
+    spacing: 10px;
+    Header { title: "Tools"; subtitle: "Servers and APIs " + Brand.name + " and its agents can use while they work."; }
+    if St.servers.length > 0: SectionLabel { top: 8px; text: "Your tools"; }
+    for server in St.servers: ToolServerCard { server: server; }
+    SectionLabel { top: 8px; text: "Add a tool"; }
+    GroupBackground {
+        height: add.preferred-height;
+        add := VerticalLayout {
+            padding: 14px;
+            ToolForm {
+                editing: false;
+                kind <=> St.a-kind; name <=> St.a-name; url <=> St.a-url; header-name <=> St.a-header-name; header-value <=> St.a-header-value;
+                command <=> St.a-command; env <=> St.a-env; env-secret <=> St.a-env-secret; spec <=> St.a-spec; spec-url <=> St.a-spec-url;
+                spec-text <=> St.a-spec-text; base-url <=> St.a-base-url; auth <=> St.a-auth; auth-header <=> St.a-auth-header;
+                auth-value <=> St.a-auth-value;
+                working: St.a-working; error: St.a-error; added: St.a-added; save-anyway: St.a-save-anyway;
+            }
+        }
+    }
+    Note { text: Brand.name + " and its agents use these tools without asking. Read-only tools (search, fetch) always run; turn on Trusted to let every tool of a server run. Local commands run with your Windows account's permissions, so only add ones you trust."; }
+}

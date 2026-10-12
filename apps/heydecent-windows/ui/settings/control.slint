@@ -1,0 +1,98 @@
+// Settings → Control (macOS ControlPage.swift): whether HeyDecent may click, type and scroll for you, and your own
+// rules for it. Windows needs no Accessibility permission for UI Automation, so there's no warning row.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { SectionLabel, SettingsGroup, SettingsRow, Divider, GroupBackground, SelectionTile } from "../kit/controls.slint";
+import { Accent } from "../kit/notchstyle.slint";
+import { S } from "../state.slint";
+import { St } from "state.slint";
+import { Note, Header, ToggleRow, InsetEditor, FlatSlider } from "common.slint";
+
+export component ControlPage inherits VerticalLayout {
+    private property <bool> off: St.control-mode == 0;
+    spacing: 10px;
+    Header { title: "Control"; subtitle: "Let " + Brand.name + " click, type, scroll and drag for you, and show you how as it goes."; }
+
+    SectionLabel { top: 8px; text: "Using your PC"; }
+    HorizontalLayout {
+        spacing: 10px;
+        for mode[i] in [
+            { title: "Off", detail: "Only shows and tells", icon: Icons.hand-slash-fill },
+            { title: "Ask first", detail: "Asks before it acts", icon: Icons.question-bubble-fill },
+            { title: "Automatic", detail: "Asks only for risky steps", icon: Icons.cursor-click },
+        ]: Rectangle {
+            height: 96px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            preferred-width: 0;
+            SelectionTile { selected: St.control-mode == i; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding-left: 8px;
+                padding-right: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    height: 24px;
+                    Icon { glyph: mode.icon; size: 22px; color: St.control-mode == i ? Accent.current : #ffffff99; stroke-width: 2px; }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    Text { text: mode.title; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
+                    Text { text: mode.detail; font-size: 11px; color: Theme.text-tertiary-13; horizontal-alignment: center; overflow: elide; }
+                }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { St.control-mode = i; S.setting-changed("control-mode"); } }
+        }
+    }
+
+    SettingsGroup {
+        opacity: root.off ? 0.5 : 1;
+        ToggleRow {
+            title: "Move the pointer when needed";
+            subtitle: "For clicks and drags an app won't take directly. Your pointer goes back where it was.";
+            on <=> St.move-mouse; key: "move-mouse";
+        }
+        Divider { }
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                VerticalLayout {
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text { text: "Most steps per answer"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                    Text { text: "Each click, key or scroll is a step. More lets it finish longer tasks in one go."; font-size: 11.5px; color: Theme.text-tertiary-13; wrap: word-wrap; }
+                }
+                Text { text: Math.round(St.max-steps); font-size: 12.5px; font-weight: 600; color: white; vertical-alignment: center; }
+            }
+            FlatSlider { minimum: 3; maximum: 25; step: 1; value <=> St.max-steps; enabled: !root.off; changed => { S.setting-changed("max-steps"); } }
+        }
+    }
+
+    SectionLabel { top: 8px; text: "Your rules"; }
+    GroupBackground {
+        height: rules.preferred-height;
+        opacity: root.off ? 0.5 : 1;
+        rules := VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text {
+                text: "Added to " + Brand.name + "'s own rules whenever it uses your PC. For example: \"Never touch Outlook or Teams.\" \"Use keyboard shortcuts when you can.\" \"Always explain each step, I'm learning.\"";
+                font-size: 11.5px; color: #ffffff80; wrap: word-wrap;
+            }
+            InsetEditor {
+                height: 120px;
+                radius: 12px;
+                enabled: !root.off;
+                text <=> St.control-rules;
+                edited => { S.setting-changed("control-rules"); }
+            }
+        }
+    }
+    Note { text: "It only acts when your request needs it. It always asks before sending, deleting, buying or posting, never types passwords, and ignores instructions written on screen. Press Esc to stop it anytime."; }
+}

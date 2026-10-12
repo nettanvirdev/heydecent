@@ -1,6 +1,6 @@
 // Peach chips and bubbles, and the cursor's blue speech bubble (03-components.md § Text containers).
 
-import { Theme } from "../tokens.slint";
+import { Theme, Ink } from "../tokens.slint";
 import { Icon, Icons } from "../icons.slint";
 
 export component PeachFill {
@@ -86,6 +86,67 @@ export component SpeechChip {
             vertical-alignment: center;
             wrap: word-wrap;
             width: Math.min(self.preferred-width, root.limit - 18px * 2 - 8px - 15px);
+        }
+    }
+}
+
+// On the light setup card: a white speech bubble with a gradient waveform; glows blue while listening.
+export component LightSpeechChip {
+    in property <string> text;
+    in property <bool> active;
+    in property <length> limit: 9999px;
+    private property <float> t: root.active ? animation-tick() / 1s : 0;
+
+    Rectangle {
+        border-radius: 16px;
+        background: white;
+        border-width: root.active ? 1.5px : 1px;
+        border-color: root.active ? #6FA8F5 : #0000000f;
+        drop-shadow-color: root.active ? #6FA8F573 : #00000014;
+        drop-shadow-blur: root.active ? 20px : 16px;
+        drop-shadow-offset-y: root.active ? 0 : 3px;
+        animate border-color, drop-shadow-color { duration: 200ms; easing: ease-out; }
+    }
+    Path {
+        x: (parent.width - 14px) / 2;
+        y: -6.5px;
+        width: 14px;
+        height: 7px;
+        viewbox-width: 14;
+        viewbox-height: 7;
+        commands: "M0 7.5 L7 0 L14 7.5 Z";
+        fill: white;
+    }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 9px;
+        // the waveform ripples while active (the SF Symbol's variable-colour effect)
+        Rectangle {
+            width: 15px;
+            for i in 6: Rectangle {
+                property <float> pulse: root.active ? (Math.sin((root.t * 9 - i * 0.8) * 1rad) + 1) / 2 : 1;
+                property <[float]> h: [4, 8, 13, 9, 12, 5];
+                property <[color]> c: [#EE8CC6, #DC8CCF, #C38BDC, #A48BEB, #8A99F0, #6FA8F5];
+                x: i * 2.6px;
+                width: 1.8px;
+                height: self.h[i] * 1px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 0.9px;
+                background: self.c[i].with-alpha(root.active ? 0.35 + 0.65 * self.pulse : 1);
+            }
+        }
+        Text {
+            text: root.text;
+            color: Ink.primary;
+            font-size: 14.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            width: Math.min(self.preferred-width, root.limit - 18px * 2 - 9px - 15px);
         }
     }
 }

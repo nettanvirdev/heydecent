@@ -1,5 +1,6 @@
-//! The global shortcuts as a pure state machine (macOS InputMonitor.swift): hold Ctrl + Alt to talk,
-//! double-tap Ctrl alone for text mode. Fed by the keyboard hook; times are in seconds.
+//! The global shortcuts as a pure state machine (macOS InputMonitor.swift): hold the talk chord (Ctrl + Alt)
+//! to talk, double-tap the text key (Ctrl) for text mode, hold the dictation chord (Ctrl + Win) to dictate,
+//! tap it twice for hands-free and once more to stop. Fed by the keyboard hook; times are in seconds.
 
 use crate::platform::Key;
 
@@ -13,17 +14,63 @@ pub enum Event {
     TalkBegan,
     TalkEnded,
     DoubleCtrl,
+    DictationBegan { hands_free: bool },
+    /// `insert`: type out what was heard (false: a quick tap, throw it away).
+    DictationEnded { insert: bool },
 }
 
-#[derive(Default)]
+/// The modifier bits for shortcut labels ("Ctrl", "Win", …).
+pub fn flags_of(labels: &[String]) -> u8 {
+    labels.iter().fold(0, |f, l| {
+        f | match l.as_str() {
+            "Ctrl" => CTRL,
+            "Alt" => ALT,
+            "Shift" => SHIFT,
+            "Win" => WIN,
+            _ => 0,
+        }
+    })
+}
+
 pub struct Keys {
     pub held: u8,
+    /// The chords: talk, the text-mode tap key, dictate.
+    pub talk: u8,
+    pub tap: u8,
+    pub dictate: u8,
     previous: u8,
     chord_down: bool,
     last_ctrl_down: f64,
     last_ctrl_up: f64,
     ctrl_taps: u8,
     key_since_ctrl: bool,
+    dictate_down: bool,
+    dictate_down_at: f64,
+    last_dictate_tap_up: f64,
+    dictate_consumed: bool,
+    pub hands_free: bool,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Self {
+            held: 0,
+            talk: CTRL | ALT,
+            tap: CTRL,
+            dictate: CTRL | WIN,
+            previous: 0,
+            chord_down: false,
+            last_ctrl_down: 0.0,
+            last_ctrl_up: 0.0,
+            ctrl_taps: 0,
+            key_since_ctrl: false,
+            dictate_down: false,
+            dictate_down_at: 0.0,
+            last_dictate_tap_up: 0.0,
+            dictate_consumed: false,
+            hands_free: false,
+        }
+    }
 }
 
 impl Keys {
@@ -34,7 +81,7 @@ impl Keys {
             Key::Alt => ALT,
             Key::Shift => SHIFT,
             Key::Win => WIN,
-            Key::Other => {
+            Key::Other | Key::Esc => {
                 if down {
                     self.key_since_ctrl = true;
                 }
@@ -54,34 +101,40 @@ impl Keys {
         self.previous = flags;
     }
 
-    /// What the new modifier set means.
-    pub fn events(&mut self, flags: u8, now: f64) -> Option<Event> {
-        let mut event = None;
-        // push to talk: exactly Ctrl + Alt
-        let chord = flags == CTRL | ALT;
+    /// What the new modifier set means (usually nothing, at most two things).
+    pub fn events(&mut self, flags: u8, now: f64) -> Vec<Event> {
+        let mut out = Vec::new();
+        // push to talk: exactly the talk chord
+        let chord = self.talk != 0 && flags == self.talk;
         if chord && !self.chord_down {
             self.chord_down = true;
             self.ctrl_taps = 0;
-            event = Some(Event::TalkBegan);
-        } else if !chord && self.chord_down && (flags & CTRL == 0 || flags & ALT == 0) {
+            out.push(Event::TalkBegan);
+        } else if !chord && self.chord_down && flags & self.talk != self.talk {
             self.chord_down = false;
-            event = Some(Event::TalkEnded);
+            out.push(Event::TalkEnded);
         }
 
-        // double-tap Ctrl alone (only presses that start from no modifiers count)
+        self.dictation(flags, now, &mut out);
+
+        // double-tap of the text key alone (only presses that start from no modifiers count)
         let previous = self.previous;
         self.previous = flags;
-        if flags == CTRL && previous != 0 {
+        let tap = self.tap;
+        if tap == 0 {
+            return out;
+        }
+        if flags == tap && previous != 0 {
             self.last_ctrl_down = 0.0;
             self.ctrl_taps = 0;
-        } else if flags == CTRL {
+        } else if flags == tap {
             self.last_ctrl_down = now;
             self.key_since_ctrl = false;
-        } else if flags == 0 && previous == CTRL && self.last_ctrl_down > self.last_ctrl_up && !self.chord_down {
+        } else if flags == 0 && previous == tap && self.last_ctrl_down > self.last_ctrl_up && !self.chord_down {
             if now - self.last_ctrl_down < 0.3 && !self.key_since_ctrl {
                 if self.ctrl_taps == 1 && now - self.last_ctrl_up < 0.4 {
                     self.ctrl_taps = 0;
-                    event = Some(Event::DoubleCtrl);
+                    out.push(Event::DoubleCtrl);
                 } else {
                     self.ctrl_taps = 1;
                 }
@@ -89,10 +142,49 @@ impl Keys {
                 self.ctrl_taps = 0;
             }
             self.last_ctrl_up = now;
-        } else if flags != 0 && flags != CTRL {
+        } else if flags != 0 && flags != tap {
             self.ctrl_taps = 0;
         }
-        event
+        out
+    }
+
+    /// Hold the dictation chord to dictate; tap it twice quickly for hands-free, tap again to stop.
+    fn dictation(&mut self, flags: u8, now: f64, out: &mut Vec<Event>) {
+        if self.dictate == 0 || self.dictate == self.talk {
+            return;
+        }
+        let down = flags == self.dictate;
+        if down && !self.dictate_down {
+            self.dictate_down = true;
+            self.dictate_down_at = now;
+            self.dictate_consumed = false;
+            if self.hands_free {
+                // a tap while hands-free: stop and type it out
+                self.dictate_consumed = true;
+                self.hands_free = false;
+                out.push(Event::DictationEnded { insert: true });
+            } else if !self.chord_down {
+                out.push(Event::DictationBegan { hands_free: false });
+            }
+        } else if !down && self.dictate_down && flags & self.dictate != self.dictate {
+            self.dictate_down = false;
+            if self.dictate_consumed {
+                return;
+            }
+            if now - self.dictate_down_at < 0.3 {
+                // a tap: throw away what little was heard; two taps start hands-free
+                out.push(Event::DictationEnded { insert: false });
+                if now - self.last_dictate_tap_up < 0.45 {
+                    self.last_dictate_tap_up = 0.0;
+                    self.hands_free = true;
+                    out.push(Event::DictationBegan { hands_free: true });
+                } else {
+                    self.last_dictate_tap_up = now;
+                }
+            } else {
+                out.push(Event::DictationEnded { insert: true });
+            }
+        }
     }
 }
 
@@ -103,7 +195,7 @@ mod tests {
     /// Feeds (key, down, time) and collects what fired.
     fn run(steps: &[(Key, bool, f64)]) -> Vec<Event> {
         let mut k = Keys::default();
-        steps.iter().filter_map(|&(key, down, t)| k.modifiers(key, down).and_then(|f| k.events(f, t))).collect()
+        steps.iter().filter_map(|&(key, down, t)| k.modifiers(key, down).map(|f| k.events(f, t))).flatten().collect()
     }
 
     #[test]
@@ -151,5 +243,34 @@ mod tests {
             (Key::Ctrl, true, 1.3), (Key::Ctrl, false, 1.35),
         ]);
         assert_eq!(e, [Event::TalkBegan, Event::TalkEnded]);
+    }
+
+    #[test]
+    fn hold_ctrl_win_to_dictate() {
+        let e = run(&[(Key::Ctrl, true, 1.0), (Key::Win, true, 1.02), (Key::Win, false, 2.0), (Key::Ctrl, false, 2.05)]);
+        assert_eq!(e, [Event::DictationBegan { hands_free: false }, Event::DictationEnded { insert: true }]);
+    }
+
+    #[test]
+    fn two_taps_for_hands_free_then_one_to_stop() {
+        let tap = |t: f64| [(Key::Ctrl, true, t), (Key::Win, true, t + 0.01), (Key::Win, false, t + 0.1), (Key::Ctrl, false, t + 0.12)];
+        let steps: Vec<_> = tap(1.0).into_iter().chain(tap(1.3)).chain(tap(5.0)).collect();
+        assert_eq!(
+            run(&steps),
+            [
+                Event::DictationBegan { hands_free: false },
+                Event::DictationEnded { insert: false },
+                Event::DictationBegan { hands_free: false },
+                Event::DictationEnded { insert: false },
+                Event::DictationBegan { hands_free: true },
+                Event::DictationEnded { insert: true },
+            ]
+        );
+    }
+
+    #[test]
+    fn labels_to_flags() {
+        assert_eq!(flags_of(&["Ctrl".into(), "Win".into()]), CTRL | WIN);
+        assert_eq!(flags_of(&["Ctrl".into(), "Ctrl".into()]), CTRL);
     }
 }

@@ -135,3 +135,9 @@ mod tests {
         assert_eq!(a.value, 185.0);
     }
 }
+
+/// Ease-out (cubic), for fades that slow down as they end.
+pub fn ease_out(t: f64) -> f64 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}

@@ -246,15 +246,17 @@ pub fn set_start_with_windows(on: bool) {
     }
 }
 
-/// Windows 11 22H2 or later: the system acrylic backdrop is there.
-pub fn has_acrylic() -> bool {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    let (key, name) = (wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), wide("CurrentBuildNumber"));
-    let mut buf = [0u16; 16];
-    let mut size = (buf.len() * 2) as u32;
-    // SAFETY: writes at most `size` bytes into `buf`.
-    let ok = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &raw mut size) } == 0;
-    ok && String::from_utf16_lossy(&buf).trim_end_matches('\0').parse::<u32>().is_ok_and(|b| b >= 22621)
+/// Whether HeyDecent starts when the user signs in.
+pub fn starts_with_windows() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let (key, name) = (wide(RUN_KEY), wide("HeyDecent"));
+    // SAFETY: NUL-terminated strings; no buffer, only whether the value exists.
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == 0 }
+}
+
+/// Shows a file or folder selected in File Explorer.
+pub fn reveal(path: &std::path::Path) {
+    std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn().ok();
 }
 
 // ── keyboard hook ────────────────────────────────────────────────────────────
@@ -265,10 +267,25 @@ pub enum Key {
     Alt,
     Shift,
     Win,
+    /// Stops Decent while it acts on the PC.
+    Esc,
     Other,
 }
 
 static KEYS: OnceLock<Box<dyn Fn(Key, bool) + Send + Sync>> = OnceLock::new();
+
+/// Taps an unassigned key (0xE8) so releasing Win after a Ctrl + Win chord doesn't open the Start menu
+/// (the trick PowerToys and AutoHotkey use).
+pub fn mask_start_menu() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput};
+    let key = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+    let inputs = [key(0), key(KEYEVENTF_KEYUP)];
+    // SAFETY: two plain keyboard inputs, sized as SendInput expects.
+    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+}
+
+/// While HeyDecent presses keys itself (PC control), those presses aren't the user's.
+pub static IGNORE_INJECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && let Some(send) = KEYS.get() {
@@ -281,9 +298,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             0xA5 => Key::Other, // Right Alt is AltGr on many layouts: never part of the chord
             0x10 | 0xA0 | 0xA1 => Key::Shift,
             0x5B | 0x5C => Key::Win,
+            0x1B => Key::Esc,
             _ => Key::Other,
         };
-        send(key, down);
+        let injected = info.flags & wm::LLKHF_INJECTED != 0;
+        if !(injected && IGNORE_INJECTED.load(std::sync::atomic::Ordering::Relaxed)) {
+            send(key, down);
+        }
     }
     // never swallow a key
     // SAFETY: passes the event on unchanged.

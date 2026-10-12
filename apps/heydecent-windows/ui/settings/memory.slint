@@ -1,0 +1,98 @@
+// Settings → Memory (macOS MemoryPage.swift): the conversation's working memory and the three memory notes.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icons } from "../icons.slint";
+import { WhitePill } from "../kit/buttons.slint";
+import { SectionLabel, SettingsGroup, SettingsRow, Divider, GroupBackground } from "../kit/controls.slint";
+import { S, Modal } from "../state.slint";
+import { St } from "state.slint";
+import { Note, Header, Pills, InsetEditor, FlatSlider, MemoryMeter, GhostButton } from "common.slint";
+
+export component MemoryPage inherits VerticalLayout {
+    spacing: 10px;
+    Header { title: "Memory"; subtitle: "What " + Brand.name + " remembers, and how long conversations stay fast."; }
+
+    SectionLabel { top: 8px; text: "Conversation"; }
+    SettingsGroup {
+        SettingsRow {
+            title: "Working memory";
+            subtitle: St.working-memory;
+            MemoryMeter { text: St.memory-meter; fraction: St.memory-fraction; }
+        }
+        Divider { }
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                VerticalLayout {
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    Text { text: "Compact at"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; }
+                    Text { text: "Smaller keeps answers fast; bigger keeps more word for word."; font-size: 11.5px; color: Theme.text-tertiary-13; wrap: word-wrap; }
+                }
+                Text {
+                    text: Math.round(St.compact-percent) + "% · " + St.compact-tokens + " tokens";
+                    font-size: 12.5px; font-weight: 600; color: white; vertical-alignment: center;
+                }
+            }
+            FlatSlider {
+                minimum: 2; maximum: 80; step: 1;
+                value <=> St.compact-percent;
+                changed => { S.setting-changed("compact-percent"); }
+            }
+        }
+        Divider { }
+        SettingsRow {
+            title: "Compact now";
+            subtitle: "Summarize everything except the last exchange.";
+            HorizontalLayout {
+                spacing: 8px;
+                WhitePill {
+                    text: St.compacting ? "Compacting…" : "Compact";
+                    height: 28px; font-size: 12.5px; padding-x: 14px;
+                    enabled: !St.compacting && St.can-compact;
+                    clicked => { St.compact-now(); }
+                }
+                GhostButton {
+                    text: "Clear history"; icon: Icons.trash; fg: Theme.cursor-red;
+                    enabled: St.has-history;
+                    clicked => { S.modal = Modal.confirm-clear-history; }
+                }
+            }
+        }
+    }
+    Note { text: "When the conversation passes this size, older messages are folded into a summary that keeps facts, decisions and open threads. The last few exchanges always stay word for word."; }
+
+    SectionLabel { top: 8px; text: "Notes"; }
+    HorizontalLayout {
+        spacing: 6px;
+        Pills {
+            options: ["USER.md", "DECENT.md", "MEMORY.md"];
+            selected: St.memory-file;
+            mono: true;
+            padding-x: 12px;
+            picked(i) => { St.memory-pick(i); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        GhostButton { text: "Show in Explorer"; button-height: 26px; clicked => { St.reveal-memory(); } }
+    }
+    GroupBackground {
+        height: notes.preferred-height;
+        notes := VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text { text: St.memory-blurb; font-size: 11.5px; color: #ffffff80; wrap: word-wrap; }
+            InsetEditor {
+                height: 230px;
+                radius: 12px;
+                mono: true;
+                text <=> St.memory-text;
+                edited(t) => { St.memory-edited(t); }
+            }
+        }
+    }
+    Note { text: Brand.name + " reads these in every conversation and adds to them when you ask it to remember something. Edits save automatically."; }
+}

@@ -102,7 +102,6 @@ export component Notch {
     out property <length> shape-x: (self.width - S.target-w) / 2 - 6px;
     private property <bool> expanded: S.notch-mode != NotchMode.idle;
     private property <bool> is-card: S.notch-mode == NotchMode.card;
-    private property <bool> card-wide: S.notch-card == NotchCard.show-around;
     // the voice state the wings show, kept through their fade-out
     private property <Voice> voice: S.voice;
     private property <Voice> last-voice: Voice.listening;
@@ -132,9 +131,10 @@ export component Notch {
             animate drop-shadow-color { duration: 300ms; }
             clip: true;
 
-            // the peek's graphite body fades in on the same shape
+            // the peek's graphite body fades in on the same shape (without Buddies it's pure black, like
+            // the setup cards)
             Rectangle {
-                opacity: S.notch-mode == NotchMode.peek ? 1 : 0;
+                opacity: S.notch-mode == NotchMode.peek && S.buddies ? 1 : 0;
                 animate opacity { duration: 300ms; }
                 background: @linear-gradient(180deg, #000000 0%, #000000 10%, #1D1D1D 24%, #1F1F1F 100%);
             }
@@ -163,8 +163,8 @@ export component Notch {
             NotchContent {
                 x: (parent.width - self.width) / 2;
                 y: 0;
-                content-w: root.card-wide ? 460px : 420px;
-                content-h: root.card-wide ? 166px : 202px;
+                content-w: 470px;
+                content-h: 214px;
                 shown: root.is-card;
                 NotchCards { }
             }
@@ -172,15 +172,15 @@ export component Notch {
                 x: (parent.width - self.width) / 2;
                 y: 0;
                 content-w: 406px;
-                content-h: Math.max(93px, S.hw-h + 60px);
+                content-h: Math.max(100px, S.hw-h + 8px + 40px + 16px);
                 shown: S.notch-mode == NotchMode.text-mode;
                 text-mode := TextMode { }
             }
             NotchContent {
                 x: (parent.width - self.width) / 2;
                 y: 0;
-                content-w: 440px;
-                content-h: 477px;
+                content-w: S.buddies ? 440px : 420px;
+                content-h: S.buddies ? 477px : 330px;
                 shown: S.notch-mode == NotchMode.peek;
                 if S.notch-mode == NotchMode.peek || self.opacity > 0: Peek { }
             }

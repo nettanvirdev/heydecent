@@ -1,6 +1,7 @@
 //! Jump straight to any screen for demos and visual QA: `heydecent.exe -scene home` (macOS
 //! App/DemoScenes.swift). Extra flags: `-ptt` (holds the talk keys 1.5 s → 3 s after launch),
-//! `-doubletap` (a Ctrl double-tap at 1.5 s), `-resetOnboarding`.
+//! `-doubletap` (a Ctrl double-tap at 1.5 s), `-ask "question"` (typed into the text box at 1.5 s),
+//! `-resetOnboarding`.
 
 use crate::app::{App, with};
 use crate::cursor::Mode;
@@ -8,7 +9,10 @@ use crate::ui::{Modal, NotchCard, Voice};
 use slint::Timer;
 use std::time::Duration;
 
-pub const SETTINGS: [&str; 8] = ["general", "voice", "microphone", "dictation", "shortcuts", "cursor", "agents", "integrations"];
+/// In the order of ui/settings/common.slint SettingsInfo.
+pub const SETTINGS: [&str; 13] = [
+    "general", "voice", "microphone", "dictation", "shortcuts", "cursor", "agents", "integrations", "models", "memory", "tools", "skills", "control",
+];
 
 pub fn apply_launch_arguments() {
     let args: Vec<String> = std::env::args().collect();
@@ -33,6 +37,13 @@ pub fn apply_launch_arguments() {
             });
         });
     }
+    if let Some(i) = args.iter().position(|a| a == "-ask")
+        && let Some(text) = args.get(i + 1).cloned()
+    {
+        Timer::single_shot(Duration::from_millis(1500), move || {
+            with(|a| a.ask_typed(&text));
+        });
+    }
     if args.iter().any(|a| a == "-doubletap") {
         Timer::single_shot(Duration::from_millis(1500), || {
             with(App::control_double_tapped);
@@ -43,23 +54,12 @@ pub fn apply_launch_arguments() {
 pub fn apply(a: &mut App, name: &str) {
     match name {
         "welcome" => a.scene_onboarding_step(0),
-        "source" => a.scene_onboarding_step(1),
-        "style" => a.scene_onboarding_step(2),
-        "hello" => a.scene_onboarding_step(3),
+        "hello" => a.scene_onboarding_step(1),
         "live" => a.scene_setup_card(NotchCard::Live, 0),
         "perm-mic" => a.scene_setup_card(NotchCard::Permission, 0),
         "perm-screen" => a.scene_setup_card(NotchCard::Permission, 1),
         "perm-startup" | "perm-ax" | "ax-helper" => a.scene_setup_card(NotchCard::Permission, 2),
         "allset" => a.scene_setup_card(NotchCard::AllSet, 0),
-        "intro" => {
-            a.scene_setup_card(NotchCard::Live, 0);
-            a.meet();
-        }
-        "around" => {
-            a.scene_setup_card(NotchCard::Live, 0);
-            a.meet();
-            a.skip_intro();
-        }
         "tour1" => a.scene_tour(0),
         "tour2" => a.scene_tour(1),
         "tour3" => a.scene_tour(2),
@@ -92,13 +92,31 @@ pub fn apply(a: &mut App, name: &str) {
             a.draw_photos_demo();
         }
         "draw-buddies" => a.scene_draw_buddies(),
+        "marks" => {
+            a.scene_main();
+            a.scene_marks();
+        }
         "home" => {
             a.scene_main();
             a.open_home("suggestions");
         }
-        "chat" => {
+        "chat" | "conversation" => {
+            a.scene_main();
+            a.open_chat(None);
+        }
+        "buddy-chat" => {
             a.scene_main();
             a.open_home("research-buddy");
+        }
+        "clear-history" => {
+            a.scene_main();
+            a.open_chat(None);
+            a.s_modal(Modal::ConfirmClearHistory);
+        }
+        "new-task" => {
+            a.scene_main();
+            a.open_chat(None);
+            a.s_modal(Modal::NewAgentTask);
         }
         "shippy" => {
             a.scene_main();

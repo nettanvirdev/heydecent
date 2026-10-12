@@ -1,9 +1,11 @@
-// Modals over Home (04-screens.md § G7; macOS HomeModals.swift). Each keeps its own draft state, so
-// opening one again starts clean.
+// Modals over Home (macOS HomeModals.swift), in the notch-card style: black, a soft accent glow, no border.
+// Each keeps its own draft state, so opening one again starts clean.
 
 import { Theme, Brand, Palettes } from "../tokens.slint";
 import { Icon, Icons } from "../icons.slint";
-import { CandyButton, DarkCapsule, IconButton } from "../kit/buttons.slint";
+import { CandyButton, DarkCapsule, IconButton, NotchPill } from "../kit/buttons.slint";
+import { NotchSurface, StepRing, NotchLabel, Accent } from "../kit/notchstyle.slint";
+import { St } from "../settings/state.slint";
 import { SelectionTile, CheckBadge } from "../kit/controls.slint";
 import { CloudMascot } from "../kit/art.slint";
 import { S, Modal } from "../state.slint";
@@ -15,8 +17,8 @@ component ModalHeader {
         VerticalLayout {
             spacing: 4px;
             horizontal-stretch: 1;
-            Text { text: root.title; font-size: 18px; font-weight: 700; color: Theme.text-primary; }
-            if root.subtitle != "": Text { text: root.subtitle; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+            Text { text: root.title; font-size: 21px; font-weight: 600; color: white; }
+            if root.subtitle != "": Text { text: root.subtitle; font-size: 13px; color: #ffffff94; wrap: word-wrap; }
         }
         VerticalLayout {
             alignment: start;
@@ -154,10 +156,13 @@ component WhatsNewModal {
     VerticalLayout {
         spacing: 14px;
         ModalHeader { title: "What's new"; subtitle: "The changelog of everything shipping in " + Brand.name + "."; }
-        for entry in [
+        for entry in (S.buddies ? [
             { v: Brand.version, when: "Today", lines: ["Quick peek on notch hover", "Circle anything and ask about it", "Voice speed control"] },
             { v: "0.9.0", when: "Last week", lines: [Brand.agents + " can run routines", "New voices: Marin and Cedar", "Text mode with a double-tap of Ctrl"] },
-        ]: VerticalLayout {
+        ] : [
+            { v: Brand.version, when: "Today", lines: ["Bring your own keys: Claude for the brain, ElevenLabs for the voice", "Speech recognition runs on your PC", "Dictate anywhere with Ctrl + Win"] },
+            { v: "0.9.0", when: "Last week", lines: ["Circle anything and ask about it", "Voice speed control", "Text mode with a double-tap of Ctrl"] },
+        ]): VerticalLayout {
             spacing: 6px;
             HorizontalLayout {
                 spacing: 8px;
@@ -242,18 +247,90 @@ component ConfirmModal {
     in property <string> message;
     in property <string> confirm;
     in property <bool> cancel: true;
+    in property <bool> destructive;
     callback confirmed();
     width: 360px;
     VerticalLayout {
         spacing: 12px;
-        Text { text: root.title; font-size: 17px; font-weight: 700; color: Theme.text-primary; }
+        Text { text: root.title; font-size: 19px; font-weight: 600; color: white; wrap: word-wrap; }
         Text { text: root.message; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
         HorizontalLayout {
             padding-top: 6px;
             spacing: 8px;
             alignment: end;
             if root.cancel: DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
-            CandyButton { text: root.confirm; height: 32px; font-size: 14px; clicked => { root.confirmed(); } }
+            if root.destructive: DarkCapsule { text: root.confirm; height: 32px; fg: white; fill: #B93A32; clicked => { root.confirmed(); } }
+            if !root.destructive: CandyButton { text: root.confirm; height: 32px; font-size: 14px; clicked => { root.confirmed(); } }
+        }
+    }
+}
+
+// Starts an agent task by hand: what to do and an optional title.
+component NewAgentTaskModal {
+    private property <string> title;
+    width: 460px;
+    VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout { alignment: start; StepRing { symbol: Icons.magnifier; accent: Accent.teal; size: 42px; } }
+            VerticalLayout {
+                spacing: 3px;
+                horizontal-stretch: 1;
+                NotchLabel { label: "Agent work"; }
+                Text { text: "New agent task"; font-size: 19px; font-weight: 600; color: white; }
+                Text { text: "It researches in the background and reports back here."; font-size: 12.5px; color: #ffffff94; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                alignment: start;
+                IconButton { icon: Icons.xmark; size: 12px; frame: 26px; tooltip: "Close"; clicked => { S.modal = Modal.none; } }
+            }
+        }
+        Rectangle {
+            height: 34px;
+            border-radius: 12px;
+            background: #ffffff12;
+            clip: true;
+            if title-input.text == "": Text { x: 12px; text: "Title (optional)"; font-size: 13.5px; color: #ffffff66; vertical-alignment: center; }
+            title-input := TextInput {
+                x: 12px;
+                width: parent.width - 24px;
+                text <=> root.title;
+                font-size: 13.5px;
+                color: white;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: #4F86F780;
+            }
+        }
+        Rectangle {
+            height: 120px;
+            border-radius: 12px;
+            background: #ffffff12;
+            clip: true;
+            if task.text == "": Text { x: 12px; y: 9px; text: "What should it find out? Include every detail it needs."; font-size: 13.5px; color: #ffffff66; }
+            task := TextInput {
+                x: 12px;
+                y: 9px;
+                width: parent.width - 24px;
+                height: parent.height - 18px;
+                text <=> St.new-task;
+                font-size: 13.5px;
+                color: white;
+                single-line: false;
+                wrap: word-wrap;
+                selection-background-color: #4F86F780;
+                init => { self.focus(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle { horizontal-stretch: 1; }
+            DarkCapsule { text: "Cancel"; height: 32px; clicked => { S.modal = Modal.none; } }
+            VerticalLayout {
+                alignment: center;
+                NotchPill { text: "Start"; enabled: !S.blank(St.new-task); clicked => { St.start-task(root.title); } }
+            }
         }
     }
 }
@@ -262,25 +339,29 @@ export component HomeModal {
     width: 100%;
     height: 100%;
     // the card, centred, swallowing clicks so the dimmed backdrop's tap doesn't reach through
+    // each dialog gets a color, like the notch cards
+    private property <color> accent: S.modal == Modal.whats-new || S.modal == Modal.new-buddy || S.modal == Modal.edit-character ? Accent.lavender
+        : S.modal == Modal.confirm-delete-session ? Accent.peach
+        : S.modal == Modal.new-agent-task ? Accent.teal
+        : Accent.blue;
     card := Rectangle {
-        width: content.preferred-width + 44px;
-        height: content.preferred-height + 44px;
-        border-radius: 18px;
-        background: #232325;
-        border-width: 1px;
-        border-color: #ffffff1f;
-        drop-shadow-color: #00000080;
+        width: content.preferred-width + 48px;
+        height: content.preferred-height + 48px;
+        border-radius: 22px;
+        background: black;
+        drop-shadow-color: #00000099;
         drop-shadow-blur: 30px;
         drop-shadow-offset-y: 12px;
         opacity: root.on ? 1 : 0;
         transform-scale: root.on ? 1 : 0.94;
         animate opacity, transform-scale { duration: 300ms; easing: cubic-bezier(0.25, 1.05, 0.4, 1); }
+        NotchSurface { border-radius: 22px; accent: root.accent; reach: 1.4; anchor: 0.4; intensity: 0.45; hotspot: false; }
         TouchArea { }
         content := VerticalLayout {
-            x: 22px;
-            y: 22px;
-            width: parent.width - 44px;
-            height: parent.height - 44px;
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
             if S.modal == Modal.new-buddy: NewBuddyModal { }
             if S.modal == Modal.edit-character: EditCharacterModal { }
             if S.modal == Modal.custom-connector: ConnectorModal { }
@@ -293,6 +374,21 @@ export component HomeModal {
                 confirm: "OK";
                 cancel: false;
                 confirmed => { S.modal = Modal.none; }
+            }
+            if S.modal == Modal.confirm-clear-history: ConfirmModal {
+                title: "Clear the conversation?";
+                message: Brand.name + " forgets everything you've talked about, including the compacted summary. Your memory notes (USER.md, DECENT.md, MEMORY.md) are kept.";
+                confirm: "Clear history";
+                destructive: true;
+                confirmed => { St.clear-history(); S.modal = Modal.none; }
+            }
+            if S.modal == Modal.new-agent-task: NewAgentTaskModal { }
+            if S.modal == Modal.confirm-delete-session: ConfirmModal {
+                title: "Delete this agent task?";
+                message: "It's still working. Deleting stops it and removes its conversation and report.";
+                confirm: "Delete";
+                destructive: true;
+                confirmed => { St.delete-session(); S.modal = Modal.none; }
             }
         }
     }

@@ -1,0 +1,77 @@
+// The companion cursor at rest, in the chosen style, color and size (macOS Design/CursorStyles.swift).
+// Fits a 22-pt box at medium; `scale` grows it around its center.
+
+import { PointerTriangle, BrandLogo } from "art.slint";
+
+export global CursorStyles {
+    out property <[string]> titles: ["Classic", "Arrow", "Dot", "Ring", "Bird", "Your own"];
+    out property <[string]> sizes: ["Small", "Medium", "Large"];
+    // small is the default: 0.78, 1, 1.3
+    public pure function scale(size: int) -> float {
+        return size == 0 ? 0.78 : size == 2 ? 1.3 : 1;
+    }
+}
+
+export component CursorGlyph {
+    in property <int> style;                    // 0 classic, 1 arrow, 2 dot, 3 ring, 4 bird, 5 your own
+    in property <color> color;
+    in property <float> scale: 1;
+    in property <image> custom;
+    in property <bool> has-custom;
+    width: 22px;
+    height: 22px;
+  Rectangle {
+    transform-scale: root.scale;
+
+    if root.style == 0 || (root.style == 5 && !root.has-custom): PointerTriangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        color: root.color;
+    }
+    // the classic pointer silhouette (tip at top-left), the color with a white rim
+    if root.style == 1: Path {
+        x: (parent.width - 13px) / 2 - 1px;
+        y: (parent.height - 19px) / 2 - 1px;
+        width: 13px;
+        height: 19px;
+        viewbox-width: 13;
+        viewbox-height: 19;
+        commands: "M0 0 L0 16.34 L3.51 12.35 L5.85 19 L8.06 17.48 L5.85 11.4 L13 11.4 Z";
+        fill: root.color;
+        stroke: white;
+        stroke-width: 1.4px;
+        stroke-line-join: round;
+    }
+    if root.style == 2: Rectangle {
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: @radial-gradient(circle, white 0%, root.color 70%);
+        drop-shadow-color: root.color.with-alpha(0.9);
+        drop-shadow-blur: 12px;
+    }
+    if root.style == 3: Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.color.with-alpha(0.18);
+        border-width: 2.5px;
+        border-color: root.color;
+        drop-shadow-color: root.color.with-alpha(0.75);
+        drop-shadow-blur: 10px;
+    }
+    if root.style == 4: BrandLogo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 17px;
+        color: root.color;
+    }
+    if root.style == 5 && root.has-custom: Image {
+        width: 22px;
+        height: 22px;
+        source: root.custom;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+  }
+}

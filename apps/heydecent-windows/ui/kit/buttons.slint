@@ -1,7 +1,8 @@
 // Buttons (apps/docs/03-components.md § Buttons; macOS Design/Buttons.swift).
 
-import { Theme } from "../tokens.slint";
+import { Theme, Ink } from "../tokens.slint";
 import { Icon, Glyph } from "../icons.slint";
+import { Accent } from "notchstyle.slint";
 
 // 0 blue, 1 mint, 2 white
 export global Candy {
@@ -18,142 +19,51 @@ export global Candy {
     }
 }
 
-// The glossy "aqua" capsule: the product's signature surface. Fills its parent.
+// The capsule behind selected chips and "on" toggles: flat, no gloss or rim. Fills its parent.
 export component CandyCapsule {
     width: 100%;
     height: 100%;
     in property <int> tint;
     in property <bool> enabled: true;
     in property <bool> pressed;
-    in property <bool> outer-ring: true;
-    in property <bool> glass;               // the frosted variant used inside the setup card
-    private property <color> c0: !root.enabled ? #A9B2C6 : root.tint == 1 ? #EFFCF2 : root.tint == 2 ? #FFFFFF : #EFF4FD;
-    private property <color> c1: !root.enabled ? #939DB3 : root.tint == 1 ? #D3F2DB : root.tint == 2 ? #F4F4F6 : #CCE2FE;
-    private property <color> c2: !root.enabled ? #838EA6 : root.tint == 1 ? #B7E7C5 : root.tint == 2 ? #E4E5E9 : #AFD3FF;
-    private property <color> c3: !root.enabled ? #76809A : root.tint == 1 ? #A2DAB2 : root.tint == 2 ? #D3D4DA : #9ECAEE;
-    private property <length> r: self.height / 2;
-
-    // 1. outer dark ring, 1.5 outside
+    in property <bool> outer-ring;          // gone with the gloss; kept so callers needn't change
+    in property <bool> glass;
     Rectangle {
-        x: -1.5px; y: -1.5px; width: parent.width + 3px; height: parent.height + 3px;
         border-radius: self.height / 2;
-        border-width: 1px;
-        border-color: root.outer-ring ? (root.glass ? #0000004d : #00000073) : transparent;
+        background: !root.enabled ? #939DB380 : root.tint == 0 ? Accent.current : Candy.stops(root.tint, true)[1];
     }
-    // glow under the glass variant
-    if root.glass: Rectangle {
-        border-radius: root.r;
-        background: transparent;
-        drop-shadow-color: root.enabled ? #AFD3FF40 : transparent;
-        drop-shadow-blur: 10px;
-        drop-shadow-offset-y: 2px;
-    }
-    // 2. fill
     Rectangle {
-        border-radius: root.r;
-        background: root.glass
-            ? @linear-gradient(180deg, root.c0.with-alpha(0.88) 0%, root.c1.with-alpha(0.76) 30%, root.c2.with-alpha(0.68) 65%, root.c3.with-alpha(0.80) 100%)
-            : @linear-gradient(180deg, root.c0 0%, root.c1 28%, root.c2 62%, root.c3 100%);
-    }
-    // 3. top specular band
-    Rectangle {
-        width: Math.max(0px, parent.width - parent.height * 0.55);
-        height: parent.height * 0.42;
-        y: 2px;
         border-radius: self.height / 2;
-        background: @linear-gradient(180deg, #ffffff.with-alpha(root.glass ? (root.enabled ? 0.75 : 0.3) : (root.enabled ? 0.9 : 0.35)) 0%, #ffffff00 100%);
-    }
-    // 4. bottom reflection line (solid variant only)
-    if !root.glass: Rectangle {
-        width: Math.max(0px, parent.width - parent.height);
-        height: 1.5px;
-        y: parent.height - 3.5px - 0.75px;
-        border-radius: 0.75px;
-        background: #ffffff.with-alpha(root.enabled ? 0.6 : 0.2);
-    }
-    // 5. border
-    Rectangle {
-        border-radius: root.r;
-        border-width: 1px;
-        border-color: root.glass
-            ? @linear-gradient(180deg, #ffffffd9 0%, #ffffff40 50%, #ffffff8c 100%)
-            : Candy.border(root.tint).with-alpha(root.enabled ? 1 : 0.35);
-    }
-    if root.glass: Rectangle {
-        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
-        border-radius: self.height / 2;
-        border-width: 1px;
-        border-color: Candy.border(root.tint).with-alpha(root.enabled ? 0.45 : 0.2);
-    }
-    // pressed: brightness −7 %
-    Rectangle {
-        border-radius: root.r;
-        background: root.pressed ? #00000014 : transparent;
+        background: root.pressed ? #00000012 : transparent;
     }
 }
 
-// Black label with the embossed white line under it.
-export component EmbossedText {
-    in property <string> text;
-    in property <length> font-size: 15px;
-    in property <int> font-weight: 600;
-    in property <bool> enabled: true;
-    in property <color> color: root.enabled ? #000000 : #00000073;
-    horizontal-stretch: 0;
-
-    if root.enabled: Text {
-        y: 1px;
-        height: parent.height;
-        text: root.text;
-        color: #ffffffa6;
-        font-size: root.font-size;
-        font-weight: root.font-weight;
-        vertical-alignment: center;
-    }
-    label := Text {
-        y: 0;
-        height: parent.height;
-        text: root.text;
-        color: root.color;
-        font-size: root.font-size;
-        font-weight: root.font-weight;
-        vertical-alignment: center;
-    }
-    preferred-width: label.preferred-width;
-    preferred-height: label.preferred-height;
-}
-
-export component CandyButton {
+// Flat pill body shared by the light buttons: hover brightens, press shrinks a touch.
+export component FlatPill {
     in property <string> text;
     in property <Glyph> icon;
     in property <length> icon-size: root.font-size;
-    in property <int> tint;
-    in property <bool> enabled: true;
-    in property <bool> glass;
-    in property <bool> outer-ring: root.tint != 2;
+    in property <length> icon-gap: 7px;
     in property <length> font-size: 15px;
     in property <length> padding-x: 22px;
-    in property <length> icon-gap: 7px;
+    in property <bool> enabled: true;
     in property <bool> full-width;
+    in property <color> fill: white;
     callback clicked();
 
-    height: 40px;
     min-width: self.height;
     horizontal-stretch: root.full-width ? 1 : 0;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
-
     transform-scale: touch.pressed && root.enabled ? 0.97 : 1;
     animate transform-scale { duration: 180ms; easing: cubic-bezier(0.3, 1.4, 0.5, 1); }
 
-    CandyCapsule {
-        tint: root.tint;
-        enabled: root.enabled;
-        pressed: touch.pressed && root.enabled;
-        outer-ring: root.outer-ring;
-        glass: root.glass;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.enabled ? root.fill.with-alpha(touch.has-hover ? 1 : 0.92) : #ffffff1a;
+        animate background { duration: 150ms; easing: ease-out; }
     }
     HorizontalLayout {
         padding-left: root.padding-x;
@@ -164,18 +74,75 @@ export component CandyButton {
             y: (parent.height - self.height) / 2;
             glyph: root.icon;
             size: root.icon-size;
-            color: root.enabled ? #000000 : #00000073;
+            color: label.color;
             stroke-width: self.size / 8;
         }
-        EmbossedText {
+        label := Text {
             text: root.text;
+            color: root.enabled ? #111114 : #ffffff59;
             font-size: root.font-size;
-            enabled: root.enabled;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The main button: a flat white pill, like the setup and notch cards. Muted when disabled.
+export component CandyButton {
+    in property <string> text;
+    in property <Glyph> icon;
+    in property <length> icon-size: root.font-size;
+    in property <int> tint;
+    in property <bool> enabled: true;
+    in property <bool> glass;
+    in property <bool> outer-ring;
+    in property <length> font-size: 15px;
+    in property <length> padding-x: 22px;
+    in property <length> icon-gap: 7px;
+    in property <bool> full-width;
+    callback clicked();
+
+    height: 40px;
+    min-width: pill.min-width;
+    preferred-width: pill.preferred-width;
+    horizontal-stretch: root.full-width ? 1 : 0;
+    pill := FlatPill {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        icon: root.icon;
+        icon-size: root.icon-size;
+        icon-gap: root.icon-gap;
+        font-size: root.font-size;
+        padding-x: root.padding-x;
+        enabled: root.enabled;
+        full-width: root.full-width;
+        fill: root.tint == 1 ? Candy.stops(1, true)[1] : white;
+        clicked => { root.clicked(); }
+    }
+}
+
+// White pill for the notch cards.
+export component NotchPill {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 34px;
+    horizontal-stretch: 0;
+    preferred-width: pill.preferred-width;
+    pill := FlatPill {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        font-size: 14px;
+        padding-x: 20px;
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 }
@@ -208,8 +175,6 @@ export component DarkCapsule {
     Rectangle {
         border-radius: self.height / 2;
         background: touch.pressed ? root.fill.with-alpha(0.7) : touch.has-hover ? root.fill.brighter(0.08) : root.fill;
-        border-width: 1px;
-        border-color: #ffffff1a;
     }
     HorizontalLayout {
         padding-left: root.padding-x;
@@ -247,7 +212,7 @@ export component DarkCapsule {
     }
 }
 
-// Small glossy white capsule ("Check for updates", "Change", "Open", "Edit character").
+// Small white pill ("Check for updates", "Change", "Open", "Edit character").
 export component WhitePill {
     in property <string> text;
     in property <Glyph> icon;
@@ -258,41 +223,16 @@ export component WhitePill {
 
     height: 26px;
     horizontal-stretch: 0;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-action-default => { root.clicked(); }
-    transform-scale: touch.pressed ? 0.97 : 1;
-    animate transform-scale { duration: 150ms; }
-
-    CandyCapsule {
-        tint: 2;
-        outer-ring: false;
-        pressed: touch.pressed;
-        opacity: root.enabled ? 1 : 0.6;
-    }
-    HorizontalLayout {
-        padding-left: root.padding-x;
-        padding-right: root.padding-x;
-        spacing: 5px;
-        alignment: center;
-        if root.icon.s != "" || root.icon.f != "": Icon {
-            y: (parent.height - self.height) / 2;
-            glyph: root.icon;
-            size: root.font-size;
-            color: black;
-            stroke-width: self.size / 8;
-        }
-        Text {
-            text: root.text;
-            color: black;
-            font-size: root.font-size;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
+    preferred-width: pill.preferred-width;
+    pill := FlatPill {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        icon: root.icon;
+        icon-gap: 5px;
+        font-size: root.font-size;
+        padding-x: root.padding-x;
         enabled: root.enabled;
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -334,7 +274,9 @@ export component TextLink {
     in property <string> text;
     in property <bool> chevron;
     in property <length> font-size: 13px;
-    in property <color> color: Theme.text-secondary;
+    in property <bool> light;               // on the light setup card
+    in property <color> color: root.light ? Ink.secondary : Theme.text-secondary;
+    private property <color> hover-color: root.light ? Ink.primary : Theme.text-primary;
     callback clicked();
 
     horizontal-stretch: 0;
@@ -348,12 +290,12 @@ export component TextLink {
             y: (parent.height - self.height) / 2;
             glyph: { s: "M15 5 L8 12 L15 19" };
             size: root.font-size;
-            color: touch.has-hover ? Theme.text-primary : root.color;
+            color: touch.has-hover ? root.hover-color : root.color;
             stroke-width: 2.2px;
         }
         Text {
             text: root.text;
-            color: touch.has-hover ? Theme.text-primary : root.color;
+            color: touch.has-hover ? root.hover-color : root.color;
             font-size: root.font-size;
             font-weight: 500;
             vertical-alignment: center;
@@ -363,4 +305,13 @@ export component TextLink {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+}
+
+// Dark label (the white emboss line went with the gloss).
+export component EmbossedText inherits Text {
+    in property <bool> enabled: true;
+    color: root.enabled ? #111114 : #ffffff59;
+    font-size: 15px;
+    font-weight: 600;
+    vertical-alignment: center;
 }

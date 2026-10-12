@@ -5,8 +5,8 @@
 use crate::cursor::{self, Cursor, Mode};
 use crate::data::{self, Art, BRAND, Role, Status};
 use crate::keys::{ALT, CTRL, Event as KeyEvent, Keys, SHIFT, WIN};
-use crate::mic::Mic;
-use crate::motion::{Anim, ease_in, ease_in_out};
+use crate::marks::{self, Mark};
+use crate::motion::{Anim, ease_in, ease_out};
 use crate::platform as os;
 use crate::ui;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -14,6 +14,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use ui::{CursorMode, Modal, NotchCard, NotchMode, Phase, S, ScreenWindow, SetupWindow, Voice};
+
+#[path = "live.rs"]
+mod live;
+#[path = "pages.rs"]
+mod pages;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -60,7 +65,9 @@ pub struct App {
     w: f64,
     h: f64,
     hw: (f64, f64),
-    acrylic: bool,
+    /// Buddies (agents, suggestions, the top-right stack, the interview): off unless launched with
+    /// `-buddies`, like macOS `Features.buddies`.
+    pub buddies: bool,
 
     // phase & onboarding
     pub phase: Phase,
@@ -94,11 +101,6 @@ pub struct App {
     activatable: bool,
     hidden: bool,
 
-    // intro
-    intro_visible: bool,
-    intro_start: f64,
-    intro_pos: (f64, f64),
-
     // tour
     tour_step: i32,
     tour_done: [bool; 7],
@@ -111,13 +113,16 @@ pub struct App {
     agents: Vec<data::Agent>,
     selected: String,
     route_settings: bool,
+    /// The conversation (main session, or an agent session when `session` is set).
+    route_chat: bool,
+    session: Option<String>,
+    /// The settings page you were last on; reopening Settings from the notch goes back there.
+    last_section: i32,
     preview: Option<Art>,
     suggestion_index: i32,
     accepted: [bool; 3],
     stack: Vec<String>,
     toast: Option<String>,
-    /// talks so far, to rotate the canned replies
-    talks: usize,
     connected: Vec<String>,
     custom: Vec<String>,
 
@@ -131,7 +136,8 @@ pub struct App {
 
     // live
     cursor: Cursor,
-    mic: Mic,
+    live: live::Live,
+    pages: pages::Pages,
     mic_level: f32,
     pushed_cursor: (f32, f32),
     had_ink: bool,
@@ -148,6 +154,7 @@ impl App {
         let screen = ScreenWindow::new()?;
         brand(&screen.global::<ui::Brand>());
         wire(&screen.global::<S>());
+        pages::wire(&screen.global::<ui::St>());
         // one frame per display refresh (200 Hz screens get 200 frames), on 1 ms timers
         os::precise_timers();
         let frame_timer = Timer::default();
@@ -167,11 +174,11 @@ impl App {
             w: 1920.0,
             h: 1080.0,
             hw: (185.0, 32.0),
-            acrylic: os::has_acrylic(),
+            buddies: std::env::args().any(|a| a == "-buddies"),
             phase: Phase::Onboarding,
             onboarding_step: 0,
             fly_start: None,
-            card: (Anim::new(440.0), Anim::new(326.0)),
+            card: (Anim::new(432.0), Anim::new(372.0)),
             setup_center: None,
             card_drag: None,
             notch_mode: NotchMode::Idle,
@@ -194,9 +201,6 @@ impl App {
             click_through: None,
             activatable: false,
             hidden: false,
-            intro_visible: false,
-            intro_start: 0.0,
-            intro_pos: (-1000.0, -1000.0),
             tour_step: 0,
             tour_done: [false; 7],
             bubbles: Vec::new(),
@@ -206,12 +210,14 @@ impl App {
             agents: Vec::new(),
             selected: "suggestions".into(),
             route_settings: false,
+            route_chat: false,
+            session: None,
+            last_section: 0,
             preview: None,
             suggestion_index: 0,
             accepted: [false; 3],
             stack: Vec::new(),
             toast: None,
-            talks: 0,
             connected: Vec::new(),
             custom: Vec::new(),
             keys: data::default_keys(),
@@ -221,7 +227,8 @@ impl App {
             mic_test: false,
             input_device: "System default".into(),
             cursor: Cursor::new(),
-            mic: Mic::new(),
+            live: live::Live::new(),
+            pages: pages::Pages::default(),
             mic_level: 0.0,
             pushed_cursor: (f32::NAN, f32::NAN),
             had_ink: false,
@@ -238,18 +245,45 @@ impl App {
                     .map(|x| ui::Suggestion { agent_name: x.agent.into(), palette: x.palette, source: x.source.into(), title: x.title.into(), body: x.body.into() })
                     .collect(),
             ));
-            a.push_keys();
+            let buddies = a.buddies;
+            a.each(|s| s.set_buddies(buddies));
+            if let Some(keys) = crate::brain::settings::get().other.get("shortcuts").and_then(|v| serde_json::from_value(v.clone()).ok()) {
+                a.keys = keys;
+            }
+            a.apply_shortcuts();
             a.push_lists();
+            a.load_prefs();
+            a.push_pages();
+            a.push_recent();
             a.place_screen();
             a.screen.show().ok();
             a.place_screen();
+        });
+        // the conversation and the tool servers change on worker threads: refresh what shows them
+        crate::brain::sessions::store().subscribe(|| {
+            slint::invoke_from_event_loop(|| {
+                with(|a| {
+                    if a.route_chat {
+                        a.push_chat();
+                    }
+                });
+            })
+            .ok();
+        });
+        with(|a| {
+            a.live.tools.set_observer(Box::new(|| {
+                slint::invoke_from_event_loop(|| {
+                    with(|a| a.push_tools());
+                })
+                .ok();
+            }));
         });
         // the native window exists once the loop runs (tick() styles it as an overlay)
         Timer::single_shot(Duration::from_millis(1), || {
             with(App::place_screen);
         });
         std::thread::spawn(|| {
-            let devices = crate::mic::devices();
+            let devices = crate::audio::capture::devices();
             slint::invoke_from_event_loop(move || {
                 with(|a| a.each(|s| s.set_input_devices(strings(&devices))));
             })
@@ -294,6 +328,8 @@ impl App {
         self.scale = f64::from(win.scale_factor());
         self.w = f64::from(r - l) / self.scale;
         self.h = f64::from(b - t - 1) / self.scale;
+        self.cursor.screen = (self.w, self.h);
+        self.live.pc.control.set_scale(self.scale);
     }
 
     /// Pointer in this window's logical coordinates.
@@ -309,6 +345,18 @@ impl App {
     }
 
     // ── sync to the UI ─────────────────────────────────────────────────────
+
+    /// The recorded shortcuts drive the keyboard state machine.
+    fn apply_shortcuts(&mut self) {
+        let saved = serde_json::to_value(&self.keys).unwrap_or_default();
+        crate::brain::settings::update(|s| {
+            s.other.insert("shortcuts".into(), saved);
+        });
+        self.keyboard.talk = crate::keys::flags_of(&self.keys[0]);
+        self.keyboard.tap = crate::keys::flags_of(&self.keys[1]);
+        self.keyboard.dictate = crate::keys::flags_of(&self.keys[2]);
+        self.push_keys();
+    }
 
     fn push_keys(&self) {
         let k = &self.keys;
@@ -401,6 +449,7 @@ impl App {
         s.set_unread_count(self.agents.iter().filter(|a| a.unread).count() as i32);
         s.set_selected_id(self.selected.as_str().into());
         s.set_route_settings(self.route_settings);
+        s.set_route_chat(self.route_chat);
         if let Some(a) = self.agent(&self.selected) {
             s.set_current_agent(Self::ui_agent(a));
         }
@@ -465,15 +514,18 @@ impl App {
     }
 
     fn push_cursor_shown(&self) {
-        let shown = !self.s().get_hide_cursor() && self.phase != Phase::Onboarding && !self.intro_visible;
+        let shown = !self.s().get_hide_cursor() && self.phase != Phase::Onboarding;
         self.s().set_cursor_shown(shown);
     }
 
     fn push_tour(&self) {
         let done = self.tour_done.to_vec();
         let bubbles: Vec<String> = self.bubbles.clone();
+        let (count, index) = (self.tour_steps().len() as i32, self.tour_index() as i32);
         self.each(|s| {
             s.set_tour_step(self.tour_step);
+            s.set_tour_count(count);
+            s.set_tour_index(index);
             s.set_tour_done(model(done.clone()));
             s.set_interview_bubbles(strings(&bubbles));
             s.set_interview_finished(self.interview_finished);
@@ -495,11 +547,11 @@ impl App {
                     (hw, hh, 10.0)
                 }
             }
-            NotchMode::Card => {
-                if self.notch_card == NotchCard::ShowAround { (460.0, 166.0, 14.0) } else { (420.0, 202.0, 14.0) }
-            }
-            NotchMode::TextMode => (406.0, (hh + 60.0).max(93.0), 18.0),
-            NotchMode::Peek => (440.0, 477.0, 20.0),
+            NotchMode::Card => (470.0, 214.0, 14.0),
+            // the close/speaker row beside the notch, then the field clear of the notch's bottom edge
+            NotchMode::TextMode => (406.0, (hh + 8.0 + 40.0 + 16.0).max(100.0), 18.0),
+            // the hover panel: Buddies and their files, or (without Buddies) recent questions
+            NotchMode::Peek => if self.buddies { (440.0, 477.0, 20.0) } else { (420.0, 330.0, 20.0) },
         };
         if (w, h, r) == self.target {
             return;
@@ -580,12 +632,9 @@ impl App {
         self.agents.clear();
         self.stack.clear();
         self.toast = None;
-        self.intro_visible = false;
-        self.s().set_intro_visible(false);
         self.set_notch_mode(NotchMode::Idle);
         self.each(|s| {
             s.set_onboarding_step(0);
-            s.set_selected_source(-1);
             s.set_fly(0.0);
         });
         self.push_agents();
@@ -596,7 +645,7 @@ impl App {
         if self.phase == Phase::Tour {
             return if self.tour_step == 2 { (760.0, 594.0) } else { (498.0, 570.0) };
         }
-        if self.onboarding_step == 0 { (440.0, 326.0) } else { (440.0, 466.0) }
+        (432.0, 372.0)
     }
 
     fn show_setup(&mut self) {
@@ -614,15 +663,15 @@ impl App {
         self.sync_setup();
         self.resize_setup();
         if let Some(setup) = &self.setup {
-            setup.set_acrylic(self.acrylic);
             setup.show().ok();
             // tick() styles the native window once it exists (and again if winit swaps it)
             self.setup_hwnd = None;
         }
     }
 
-    /// Acrylic, dark frame, rounded corners and floating above other apps (macOS: a .floating
-    /// panel), on whatever native window currently backs the setup card.
+    /// A bare transparent window floating above other apps (macOS: a .floating panel): the card, its
+    /// 34-pt corners and its shadow are all drawn by Slint. Applied to whatever native window
+    /// currently backs the setup card.
     fn style_setup(&mut self) {
         let Some(setup) = &self.setup else { return };
         let live = os::hwnd(setup.window());
@@ -630,17 +679,13 @@ impl App {
             return;
         }
         self.setup_hwnd = live;
-        let acrylic = self.acrylic;
         use slint::winit_030::WinitWindowAccessor;
-        use slint::winit_030::winit::platform::windows::{BackdropType, CornerPreference, WindowExtWindows};
+        use slint::winit_030::winit::platform::windows::{CornerPreference, WindowExtWindows};
         use slint::winit_030::winit::window::{Theme, WindowLevel};
         setup.window().with_winit_window(|w| {
-            w.set_theme(Some(Theme::Dark));
-            if acrylic {
-                w.set_system_backdrop(BackdropType::TransientWindow);
-            }
-            w.set_undecorated_shadow(true);
-            w.set_corner_preference(CornerPreference::Round);
+            w.set_theme(Some(Theme::Light));
+            w.set_undecorated_shadow(false);
+            w.set_corner_preference(CornerPreference::DoNotRound);
             w.set_skip_taskbar(true);
             w.set_window_level(WindowLevel::AlwaysOnTop);
             w.focus_window();
@@ -664,6 +709,7 @@ impl App {
         let Some(setup) = &self.setup else { return };
         let s = setup.global::<S>();
         let src = self.s();
+        s.set_buddies(self.buddies);
         s.set_phase(self.phase);
         s.set_onboarding_step(self.onboarding_step);
         s.set_voice(self.voice);
@@ -690,7 +736,8 @@ impl App {
             ((l + r) / 2.0, (t + b) / 2.0 - 10.0)
         });
         let (cx, cy) = (center.0, center.1 - 0.62 * 760.0 * fly);
-        let (sw, sh) = ((w * k).max(2.0), (h * k).max(2.0));
+        let m = 2.0 * f64::from(setup.get_margin());
+        let (sw, sh) = (((w + m) * k).max(2.0), ((h + m) * k).max(2.0));
         let (ml, mt) = (self.monitor.rect.0, self.monitor.rect.1);
         win.set_size(slint::PhysicalSize::new((sw * scale).round() as u32, (sh * scale).round() as u32));
         win.set_position(slint::PhysicalPosition::new(ml + ((cx - sw / 2.0) * scale).round() as i32, mt + ((cy - sh / 2.0) * scale).round() as i32));
@@ -732,11 +779,6 @@ impl App {
         self.card.1.spring(h, 0.45, 0.86);
     }
 
-
-    fn pick_source(&mut self, k: i32) {
-        self.each(|s| s.set_selected_source(k));
-        after(0.25, |a| a.set_onboarding_step(2));
-    }
 
     fn give_me_a_home(&mut self) {
         self.read_setup_center();
@@ -780,15 +822,15 @@ impl App {
             0 => {
                 // Windows has no consent prompt for desktop apps: try the microphone, and if a privacy
                 // switch blocks it, open that page (the button now reads Continue)
-                let ok = self.mic.start(&self.input_device.clone());
-                if !self.mic_wanted() {
-                    self.mic.stop();
-                }
-                if ok {
-                    self.advance_permission();
-                } else {
-                    os::open("ms-settings:privacy-microphone");
-                }
+                // a failure to open it arrives as an audio error, which opens that page
+                self.live.mic_probe = true;
+                let device = self.input_name();
+                self.live.capture.start(device.as_deref());
+                after(1.0, |a| {
+                    a.live.mic_probe = false;
+                    a.update_mic();
+                });
+                self.advance_permission();
             }
             1 => self.advance_permission(), // Windows lets desktop apps capture the screen
             _ => {
@@ -816,49 +858,14 @@ impl App {
         }
     }
 
+    /// "Meet HeyDecent" on the All set card: straight into the hands-on tour.
     pub fn meet(&mut self) {
         self.set_notch_mode(NotchMode::Idle);
-        self.set_phase(Phase::Intro);
-        self.start_intro();
-    }
-
-    // ── intro (phase C) ────────────────────────────────────────────────────
-
-    pub fn start_intro(&mut self) {
-        self.generation += 1;
-        let generation = self.generation;
-        self.intro_start = self.now();
-        let (px, py) = self.pointer();
-        self.intro_pos = self.intro_target(px, py);
-        self.intro_visible = true;
-        let s = self.s();
-        s.set_intro_caption(0);
-        s.set_intro_progress(0.0);
-        s.set_intro_x(self.intro_pos.0 as f32);
-        s.set_intro_y(self.intro_pos.1 as f32);
-        s.set_intro_visible(true);
-        self.push_cursor_shown();
-        after(6.0, move |a| if a.generation == generation { a.spawn("shippy") });
-        after(9.0, move |a| if a.generation == generation { a.spawn("research-buddy") });
-    }
-
-    fn intro_target(&self, px: f64, py: f64) -> (f64, f64) {
-        let (l, t, r, b) = self.work_area();
-        ((px + cursor::FOLLOW.0).clamp(l + 12.0, r - 380.0 - 12.0), (py + cursor::FOLLOW.1).clamp(t + 12.0, b - 280.0 - 12.0))
-    }
-
-    pub fn skip_intro(&mut self) {
-        if !self.intro_visible {
-            return;
+        if self.buddies {
+            self.spawn("shippy");
+            self.spawn("research-buddy");
         }
-        self.generation += 1;
-        self.intro_visible = false;
-        self.s().set_intro_visible(false);
-        self.push_cursor_shown();
-        self.spawn("shippy");
-        self.spawn("research-buddy");
-        self.set_card(NotchCard::ShowAround);
-        after(0.6, |a| a.show_toast("shippy"));
+        self.start_tour();
     }
 
     fn spawn(&mut self, id: &str) {
@@ -883,13 +890,6 @@ impl App {
         }
     }
 
-    fn show_me_around(&mut self) {
-        self.toast = None;
-        self.push_agents();
-        self.set_notch_mode(NotchMode::Idle);
-        self.start_tour();
-    }
-
     // ── tour (phase D) ─────────────────────────────────────────────────────
 
     pub fn start_tour(&mut self) {
@@ -903,6 +903,30 @@ impl App {
         self.push_tour();
         self.retarget_card();
         self.update_mic();
+    }
+
+    /// Tour steps in order. Without Buddies there's no interview and no "one more thing" reveal.
+    fn tour_steps(&self) -> &'static [i32] {
+        if self.buddies { &[0, 1, 2, 3, 4, 5, 6] } else { &[0, 1, 3, 4, 5] }
+    }
+
+    fn tour_index(&self) -> usize {
+        self.tour_steps().iter().position(|&s| s == self.tour_step).unwrap_or(0)
+    }
+
+    fn tour_next(&mut self) {
+        let (steps, i) = (self.tour_steps(), self.tour_index());
+        match steps.get(i + 1) {
+            Some(&next) => self.go_to_tour(next),
+            None => self.finish_tour(),
+        }
+    }
+
+    fn tour_back(&mut self) {
+        let (steps, i) = (self.tour_steps(), self.tour_index());
+        if i > 0 {
+            self.go_to_tour(steps[i - 1]);
+        }
     }
 
     pub fn go_to_tour(&mut self, step: i32) {
@@ -929,7 +953,7 @@ impl App {
             }
             std::fs::write(p, b"1").ok();
         }
-        self.enter_main(true);
+        self.enter_main(self.buddies);
         after(0.8, |a| {
             let text = format!("(^_^)v hold {} + {} and i'll help you with anything", a.keys[0][0].to_lowercase(), a.keys[0][1].to_lowercase());
             a.say(&text, 5.0);
@@ -938,6 +962,14 @@ impl App {
 
     pub fn enter_main(&mut self, open_home: bool) {
         self.set_phase(Phase::Main);
+        if !self.buddies {
+            self.agents.clear();
+            self.stack.clear();
+            self.push_agents();
+            self.update_notch_target();
+            self.update_mic();
+            return;
+        }
         let all = data::agents();
         for a in &all {
             if self.agent(&a.id).is_none() {
@@ -1046,65 +1078,49 @@ impl App {
         }
         self.generation += 1;
         self.clear_annotation();
+        self.hide_reply();
         self.cursor.begin_stroke();
         self.set_cursor_mode(Mode::Listening);
         self.set_voice(Voice::Listening);
         self.set_status("listening...");
-        self.update_mic();
+        if self.phase == Phase::Tour && self.tour_step == 2 {
+            // the interview stays scripted (it creates Buddies)
+            self.update_mic();
+            return;
+        }
+        self.begin_listening();
     }
 
     pub fn push_to_talk_ended(&mut self) {
         if self.voice != Voice::Listening {
             return;
         }
-        let circle = self.cursor.end_stroke() > 140.0;
-        if self.phase == Phase::Main {
-            self.talks += 1;
+        let length = self.cursor.end_stroke();
+        let drawn = if length > 140.0 { live::extract_loop(self.cursor.stroke()).unwrap_or_default() } else { Vec::new() };
+        if self.phase == Phase::Tour && self.tour_step == 2 {
+            self.think(App::answer_interview);
+            self.update_mic();
+            return;
         }
-        self.think(move |a| {
-            if a.phase == Phase::Tour {
-                match a.tour_step {
-                    1 => {
-                        a.set_status("speaking...");
-                        let text = "nice to meet you (^‿^)".to_string();
-                        a.speak(&text, Some(Box::new(|a: &mut App| {
-                            a.tour_done[1] = true;
-                            a.push_tour();
-                            a.set_status("nice! hit continue");
-                        })));
-                    }
-                    2 => a.answer_interview(),
-                    3 => {
-                        a.set_status("speaking...");
-                        a.speak("found something. watch this (ˆ▽ˆ)", Some(Box::new(|a: &mut App| {
-                            a.draw_tour_annotation();
-                            a.tour_done[3] = true;
-                            a.push_tour();
-                            a.set_status("nice! hit continue");
-                        })));
-                    }
-                    4 => {
-                        if circle {
-                            a.speak("nice circle! that's how you point at anything and ask about it.", Some(Box::new(|a: &mut App| {
-                                a.tour_done[4] = true;
-                                a.push_tour();
-                            })));
-                        } else {
-                            a.speak("try drawing a little loop with the mouse while you hold the keys", None);
-                        }
-                    }
-                    _ => a.speak("i heard you! hit continue when you're ready (^_^)", None),
-                }
-            } else if circle {
-                a.speak("got it. that circled bit looks like a good place to start (ˆ▽ˆ)", None);
-            } else {
-                let reply = data::MAIN_REPLIES[a.talks % data::MAIN_REPLIES.len()];
-                a.speak(reply, None);
-            }
-        });
+        if self.phase == Phase::Tour && self.tour_step == 4 && drawn.is_empty() {
+            self.cancel_listening();
+            self.set_voice(Voice::Idle);
+            self.set_cursor_mode(Mode::Pointer);
+            self.set_status("waiting for you...");
+            self.update_mic();
+            self.speak("try drawing a little loop with the mouse while you hold the keys", None);
+            return;
+        }
+        self.set_voice(Voice::Thinking);
+        self.set_cursor_mode(Mode::Thinking);
+        if self.phase == Phase::Tour {
+            self.set_status("thinking...");
+        }
+        self.end_listening(drawn);
         self.update_mic();
     }
 
+    /// Scripted beat used by the interview (which stays on demo data with Buddies).
     fn think(&mut self, then: impl FnOnce(&mut App) + 'static) {
         let generation = self.generation;
         self.set_voice(Voice::Thinking);
@@ -1114,23 +1130,6 @@ impl App {
         }
         after(1.0, move |a| {
             if a.generation == generation {
-                then(a);
-            }
-        });
-    }
-
-    /// Streams `text` into the cursor bubble while the notch shows Speaking.
-    pub fn speak(&mut self, text: &str, then: Option<Box<dyn FnOnce(&mut App)>>) {
-        let generation = self.generation;
-        self.set_voice(Voice::Speaking);
-        self.set_cursor_mode(Mode::Pointer);
-        let duration = self.say(text, 3.5);
-        after(duration + 0.4, move |a| {
-            if a.generation != generation {
-                return;
-            }
-            a.set_voice(Voice::Idle);
-            if let Some(then) = then {
                 then(a);
             }
         });
@@ -1200,53 +1199,33 @@ impl App {
         }
         self.close_text_mode();
         self.generation += 1;
-        if self.phase == Phase::Main {
-            self.talks += 1;
-        }
-        let lower = text.to_lowercase();
-        let draw = ["draw", "show", "where", "point", "circle"].iter().any(|w| lower.contains(w));
-        let n = text.chars().count();
-        self.think(move |a| {
-            if draw {
-                a.speak("here! watch this (ˆ▽ˆ)", Some(Box::new(App::draw_demo_annotation)));
-            } else {
-                let reply = data::MAIN_REPLIES[(a.talks + n) % data::MAIN_REPLIES.len()];
-                a.speak(reply, None);
-            }
-        });
+        self.clear_annotation();
+        self.ask(text);
     }
 
     // ── drawing ────────────────────────────────────────────────────────────
 
+    /// Circles `(cx, cy)` (tour and demo drawings).
     fn draw(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, label: &str) {
         let now = self.now();
-        self.cursor.draw(cx, cy, rx, ry, label, self.w, now);
-        let generation = self.cursor.annotation_generation;
-        let s = self.s();
-        s.set_ann_label(label.into());
-        s.set_ann_progress(0.0);
-        s.set_ann_circle("".into());
-        s.set_ann_arrow("".into());
-        s.set_annotation_visible(true);
-        let (lx, ly) = self.cursor.label_center(self.w);
-        s.set_ann_label_x(lx as f32);
-        s.set_ann_label_y(ly as f32);
-        // once drawn, the next real mouse move dismisses it; never leave it up forever
-        after(1.5, move |a| if a.cursor.annotation_generation == generation { a.cursor.arm_anchor() });
-        after(10.0, move |a| if a.cursor.annotation_generation == generation { a.clear_annotation() });
+        self.cursor.draw(Mark::Circle { c: (cx, cy), r: (rx, ry) }, label, None, false, now);
     }
 
     fn clear_annotation(&mut self) {
-        self.cursor.clear_annotation();
-        self.s().set_annotation_visible(false);
+        let now = self.now();
+        self.cursor.clear_annotation(now);
     }
 
-    /// Circles the tour card's progress dots ("you are here").
-    fn draw_tour_annotation(&mut self) {
-        self.read_setup_center();
-        let (cx, cy) = self.setup_center.unwrap_or((self.w / 2.0, self.h / 2.0));
-        let top = cy - self.card.1.value / 2.0;
-        self.draw(cx, top + 44.0, 92.0, 24.0, "you are here");
+    /// The marks as Slint paints them.
+    fn push_marks(&self) {
+        const CURSOR: [u32; 4] = [0xF17266, 0x5894F8, 0xD6B04C, 0x6DC797];
+        let s = self.s();
+        let cursor = CURSOR[s.get_cursor_color().clamp(0, 3) as usize];
+        let numbers = self.cursor.shows_numbers();
+        let screen = (self.w, self.h);
+        let views: Vec<ui::MarkView> = self.cursor.annotations.iter().map(|a| mark_view(a, cursor, numbers, screen)).collect();
+        s.set_marks(model(views));
+        s.set_marks_visible(self.cursor.cleared_at.is_none());
     }
 
     /// Main-mode demo: circle the Buddy stack (or the notch when there's none).
@@ -1280,6 +1259,7 @@ impl App {
     }
 
     pub fn open_peek(&mut self) {
+        self.push_recent();
         self.set_notch_mode(NotchMode::Peek);
     }
 
@@ -1290,20 +1270,72 @@ impl App {
     }
 
     pub fn open_home(&mut self, id: &str) {
+        // without Buddies, Home is just Settings
+        if !self.buddies {
+            self.open_settings(0);
+            return;
+        }
         self.select_agent(id);
         self.set_notch_mode(NotchMode::Home);
     }
 
+    /// `section` < 0: the page you were last on.
     pub fn open_settings(&mut self, section: i32) {
+        let section = if section < 0 { self.last_section } else { section };
+        self.last_section = section;
+        if self.notch_mode == NotchMode::Peek {
+            self.close_peek();
+        }
         if self.notch_mode != NotchMode::Home {
             self.set_notch_mode(NotchMode::Home);
         }
         self.route_settings = true;
+        self.route_chat = false;
         self.preview = None;
         let s = self.s();
         s.set_section(section);
         s.set_profile_open(false);
         self.push_agents();
+        self.push_accent();
+        self.push_pages();
+        self.load_memory_text();
+    }
+
+    /// The main session's conversation (or, with `session`, an agent's), in the notch window.
+    pub fn open_chat(&mut self, session: Option<String>) {
+        if self.notch_mode == NotchMode::Peek {
+            self.close_peek();
+        }
+        if self.notch_mode != NotchMode::Home {
+            self.set_notch_mode(NotchMode::Home);
+        }
+        self.route_settings = false;
+        self.route_chat = true;
+        self.session = session;
+        self.preview = None;
+        self.s().set_profile_open(false);
+        self.screen.global::<ui::St>().set_chat_route(i32::from(self.session.is_some()));
+        self.live.brain.agents.set_watching(self.session.clone());
+        if let Some(id) = &self.session {
+            crate::brain::sessions::store().update_session(id, |s| s.unread = false);
+        }
+        self.push_agents();
+        self.push_accent();
+        self.push_chat();
+    }
+
+    /// Settings pages and the conversation each glow in their own color; toggles and rings pick it up.
+    fn push_accent(&self) {
+        // the order of SettingsInfo.accents (ui/settings/common.slint)
+        const ACCENTS: [u32; 13] = [0xB49BEE, 0xF58DC4, 0xF7B955, 0x6FD6E0, 0x7FB2FF, 0x7FB2FF, 0xB49BEE, 0xB49BEE, 0x7EE0A6, 0xF59C7A, 0x6FD6E0, 0xF7B955, 0x7FB2FF];
+        let rgb = if self.route_settings {
+            ACCENTS[self.last_section.clamp(0, 12) as usize]
+        } else if self.route_chat && self.session.is_some() {
+            0x6FD6E0
+        } else {
+            0x7FB2FF
+        };
+        self.screen.global::<ui::Accent>().set_current(slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
     }
 
     pub fn close_home(&mut self) {
@@ -1317,6 +1349,7 @@ impl App {
         self.selected = id.into();
         self.preview = None;
         self.route_settings = false;
+        self.route_chat = false;
         self.s().set_profile_open(false);
         self.s().set_chat_typing(false);
         if id != "suggestions" {
@@ -1452,6 +1485,7 @@ impl App {
     // ── settings ───────────────────────────────────────────────────────────
 
     fn setting_changed(&mut self, key: &str) {
+        self.save_pref(key);
         let s = self.s();
         match key {
             "show-in-taskbar" => os::show_taskbar_button(s.get_show_in_taskbar()),
@@ -1474,37 +1508,42 @@ impl App {
         self.generation += 1;
         self.toast = None;
         self.push_agents();
-        self.set_phase(Phase::Intro);
-        self.start_intro();
+        self.start_tour();
     }
 
     fn pick_input_device(&mut self, name: &str) {
         self.input_device = name.into();
         self.each(|s| s.set_input_device(name.into()));
-        if self.mic.running() {
-            self.mic.stop();
-            self.update_mic();
+        if self.live.capture.running() {
+            let device = self.input_name();
+            self.live.capture.restart(device.as_deref());
         }
     }
 
     /// The microphone is open only while something shows its level.
     fn mic_wanted(&self) -> bool {
-        self.voice == Voice::Listening || (self.phase == Phase::Tour && self.tour_step == 0) || self.mic_test
+        self.voice == Voice::Listening || self.live.dictating || (self.phase == Phase::Tour && self.tour_step == 0) || self.mic_test
     }
 
     fn update_mic(&mut self) {
         let wanted = self.mic_wanted();
-        if wanted && !self.mic.running() {
-            let device = self.input_device.clone();
-            self.mic.start(&device);
-        } else if !wanted && self.mic.running() {
-            self.mic.stop();
+        if wanted && !self.live.capture.running() {
+            let device = self.input_name();
+            self.live.capture.start(device.as_deref());
+        } else if !wanted && self.live.capture.running() && !self.live.mic_probe {
+            self.live.capture.stop();
         }
     }
 
     // ── keys ───────────────────────────────────────────────────────────────
 
     pub fn on_key(&mut self, key: os::Key, down: bool) {
+        // Esc stops Decent while it's clicking and typing (its own presses never reach here)
+        if key == os::Key::Esc && down && self.live.pc.control.is_acting() {
+            self.live.pc.control.stop();
+            self.cancel_turn();
+            self.say("stopped.", 2.0);
+        }
         let Some(flags) = self.keyboard.modifiers(key, down) else { return };
         let (ctrl, alt) = (flags & CTRL != 0, flags & ALT != 0);
         self.each(|s| {
@@ -1521,10 +1560,16 @@ impl App {
                         .filter(|(b, _)| r & b != 0)
                         .map(|(_, n)| (*n).to_string())
                         .collect();
+                    // text mode is a double tap of one key; hands-free is the dictation chord twice
+                    let labels = match self.recording {
+                        1 => labels.iter().take(1).chain(labels.iter().take(1)).cloned().collect(),
+                        3 => labels.iter().chain(labels.iter()).cloned().collect(),
+                        _ => labels,
+                    };
                     self.keys[self.recording as usize] = labels;
                     self.recording = -1;
                     self.recorded = 0;
-                    self.push_keys();
+                    self.apply_shortcuts();
                 }
             } else {
                 self.recorded |= flags;
@@ -1533,11 +1578,18 @@ impl App {
             return;
         }
 
-        match self.keyboard.events(flags, self.now()) {
-            Some(KeyEvent::TalkBegan) => self.push_to_talk_began(),
-            Some(KeyEvent::TalkEnded) => self.push_to_talk_ended(),
-            Some(KeyEvent::DoubleCtrl) => self.control_double_tapped(),
-            None => {}
+        // a chord with the Win key: releasing it would open the Start menu, so mask that while it's held
+        if flags & WIN != 0 && (flags == self.keyboard.dictate || flags == self.keyboard.talk) {
+            os::mask_start_menu();
+        }
+        for event in self.keyboard.events(flags, self.now()) {
+            match event {
+                KeyEvent::TalkBegan => self.push_to_talk_began(),
+                KeyEvent::TalkEnded => self.push_to_talk_ended(),
+                KeyEvent::DoubleCtrl => self.control_double_tapped(),
+                KeyEvent::DictationBegan { hands_free } => self.dictation_began(hands_free),
+                KeyEvent::DictationEnded { insert } => self.dictation_ended(insert),
+            }
         }
     }
 
@@ -1601,9 +1653,6 @@ impl App {
         if self.toast.is_some() {
             hit |= inside((self.w - 300.0, 60.0, 300.0, f64::from(self.screen.get_toast_height()) + 10.0));
         }
-        if self.intro_visible {
-            hit |= inside((self.intro_pos.0, self.intro_pos.1, 380.0, 26.0 + 196.0));
-        }
         if let Some(h) = self.screen_hwnd
             && self.click_through != Some(!hit)
         {
@@ -1643,40 +1692,30 @@ impl App {
             s.set_ink_core(core.into());
             self.had_ink = self.cursor.has_ink();
         }
-        if !self.cursor.annotation_visible && s.get_annotation_visible() {
-            s.set_annotation_visible(false);
+        if std::mem::take(&mut self.cursor.marks_dirty) {
+            self.push_marks();
         }
-        if let Some(a) = &mut self.cursor.annotation
-            && self.cursor.annotation_visible
-            && a.progress < 1.0
-            && now >= a.start
-        {
-            a.progress = ease_in_out(((now - a.start) / 0.9).clamp(0.0, 1.0));
-            let p = a.progress;
-            s.set_ann_progress(p as f32);
-            s.set_ann_circle(self.cursor.circle_path().into());
-            s.set_ann_arrow(self.cursor.arrow_path().into());
+        // the bubble beside the cursor, clear of the marks
+        if s.get_bubble_visible() {
+            let text = s.get_bubble();
+            let size = marks::bubble_size(&text, 310.0);
+            let (bx, by) = marks::bubble_origin((self.cursor.x, self.cursor.y), size, &self.cursor.occupied(), (self.w, self.h));
+            s.set_bubble_x(bx as f32);
+            s.set_bubble_y(by as f32);
+            s.set_bubble_flip(bx + size.0 / 2.0 < self.cursor.x);
         }
-
-        // the intro card rides along under the pointer (still while the pointer is on it)
-        if self.intro_visible {
-            let progress = ((now - self.intro_start) / 15.0).min(1.0);
-            s.set_intro_progress(progress as f32);
-            s.set_intro_caption(((progress * 5.0) as i32).min(4));
-            let (px, py) = self.intro_pos;
-            let on_card = mx >= px && mx < px + 380.0 && my >= py + 26.0 && my < py + 26.0 + 196.0;
-            if !on_card {
-                let t = self.intro_target(mx, my);
-                let next = (px + (t.0 - px) * 0.2, py + (t.1 - py) * 0.2);
-                if (next.0 - px).abs() > 0.3 || (next.1 - py).abs() > 0.3 {
-                    self.intro_pos = next;
-                    s.set_intro_x(next.0 as f32);
-                    s.set_intro_y(next.1 as f32);
-                }
+        match self.cursor.pulse {
+            Some(((px, py), t)) => {
+                s.set_pulse_x(px as f32);
+                s.set_pulse_y(py as f32);
+                s.set_pulse_phase(ease_out((now - t) / 0.6) as f32);
             }
-            if progress >= 1.0 {
-                self.skip_intro();
-            }
+            None if s.get_pulse_phase() >= 0.0 => s.set_pulse_phase(-1.0),
+            None => {}
+        }
+        let over = matches!(self.notch_mode, NotchMode::Home | NotchMode::Peek | NotchMode::TextMode | NotchMode::Card) && inside(notch);
+        if over != s.get_cursor_over_notch() {
+            s.set_cursor_over_notch(over);
         }
 
         // hover to peek
@@ -1753,18 +1792,9 @@ impl App {
             self.resize_setup();
         }
 
-        // 15 Hz, whatever the display rate: microphone level (simulated without a microphone) and
-        // the voice bars
+        // 15 Hz, whatever the display rate: microphone level and the voice bars
         if now - self.last_meter >= 1.0 / 15.0 {
             self.last_meter = now;
-            let meter = self.mic_wanted();
-            if self.mic.running() {
-                self.mic_level = self.mic.level();
-            } else {
-                let target = if meter { self.random(0.25, 0.85) } else { 0.0 };
-                let next = self.mic_level * 0.5 + target * 0.5;
-                self.mic_level = if (next - self.mic_level).abs() > 0.01 { next } else if target == 0.0 { 0.0 } else { self.mic_level };
-            }
             let level = self.mic_level;
             self.each(|s| s.set_mic_level(level));
             if self.voice != Voice::Idle || self.interview_speaking {
@@ -1809,19 +1839,14 @@ fn brand(b: &ui::Brand) {
 fn wire(s: &S) {
     s.on_blank(|t| t.trim().is_empty());
     s.on_get_started(|| { with(|a| a.set_onboarding_step(1)); });
-    s.on_pick_source(|k| { with(|a| a.pick_source(k)); });
-    s.on_onboarding_back(|| { with(|a| a.set_onboarding_step((a.onboarding_step - 1).max(0))); });
-    s.on_style_continue(|| { with(|a| a.set_onboarding_step(3)); });
     s.on_give_me_a_home(|| { with(App::give_me_a_home); });
     s.on_lets_start(|| { with(App::lets_start); });
     s.on_permission_action(|| { with(App::permission_action); });
     s.on_skip_step(|| { with(App::skip_step); });
     s.on_start_setup_over(|| { with(App::begin_onboarding); });
     s.on_meet(|| { with(App::meet); });
-    s.on_show_me_around(|| { with(App::show_me_around); });
-    s.on_skip_intro(|| { with(App::skip_intro); });
-    s.on_tour_next(|| { with(|a| a.go_to_tour(a.tour_step + 1)); });
-    s.on_tour_back(|| { with(|a| a.go_to_tour(a.tour_step - 1)); });
+    s.on_tour_next(|| { with(App::tour_next); });
+    s.on_tour_back(|| { with(App::tour_back); });
     s.on_skip_tour(|| { with(App::finish_tour); });
     s.on_finish_tour(|| { with(App::finish_tour); });
     s.on_answer_interview(|_| { with(App::answer_interview); });
@@ -1839,6 +1864,7 @@ fn wire(s: &S) {
     });
 
     s.on_notch_clicked(|| { with(App::notch_clicked); });
+    s.on_open_chat(|| { with(|a| a.open_chat(None)); });
     s.on_open_home(|id| { with(|a| a.open_home(&id)); });
     s.on_open_settings(|i| { with(|a| a.open_settings(i)); });
     s.on_set_section(|i| { with(|a| a.open_settings(i)); });
@@ -2003,7 +2029,7 @@ fn wire(s: &S) {
         with(|a| {
             a.keys = data::default_keys();
             a.recording = -1;
-            a.push_keys();
+            a.apply_shortcuts();
         });
     });
 }
@@ -2059,6 +2085,10 @@ impl App {
         self.s().set_modal(modal);
     }
 
+    pub fn s_modal(&self, m: Modal) {
+        self.s().set_modal(m);
+    }
+
     pub fn scene_preview(&mut self) {
         self.scene_main();
         self.open_home("research-buddy");
@@ -2078,6 +2108,29 @@ impl App {
         after(0.8, |a| a.s().set_shortcuts_popover(true));
     }
 
+    /// One of each mark, quickly, to see them all (QA).
+    pub fn scene_marks(&mut self) {
+        use marks::Rect;
+        let now = self.now();
+        let c = &mut self.cursor;
+        let all = [
+            (Mark::Circle { c: (300.0, 260.0), r: (70.0, 40.0) }, "the start button", None),
+            (Mark::Box(Rect::new(520.0, 200.0, 220.0, 110.0)), "this panel", None),
+            (Mark::Underline((820.0, 300.0), (1060.0, 300.0)), "this line", None),
+            (Mark::Arrow((1300.0, 420.0), (1180.0, 280.0)), "drag here", None),
+            (Mark::Highlight(Rect::new(240.0, 520.0, 260.0, 24.0)), "", Some(0xF5C842)),
+            (Mark::Cross((640.0, 540.0), 48.0), "not this", None),
+            (Mark::Check((820.0, 540.0), 44.0), "this one", None),
+            (Mark::Tap((1000.0, 540.0)), "click", None),
+            (Mark::Note((1180.0, 560.0)), "Save first, then close the window.", None),
+            (Mark::Path(vec![(260.0, 760.0), (360.0, 700.0), (480.0, 780.0), (600.0, 720.0)]), "route", Some(0x5FD08F)),
+            (Mark::Spotlight(Rect::new(760.0, 690.0, 260.0, 90.0)), "look here", None),
+        ];
+        for (m, label, color) in all {
+            c.draw_now(m, label, color, now);
+        }
+    }
+
     pub fn scene_draw_buddies(&mut self) {
         self.scene_main();
         after(0.5, App::draw_demo_annotation);
@@ -2091,4 +2144,74 @@ impl App {
             self.begin_onboarding();
         }
     }
+}
+
+/// One mark as Slint paints it (CursorOverlayView.AnnotationView).
+fn mark_view(a: &crate::cursor::Drawn, cursor: u32, numbers: bool, screen: (f64, f64)) -> ui::MarkView {
+    use marks::Rect;
+    let rgb = |hex: u32, alpha: f64| slint::Color::from_argb_u8((alpha.clamp(0.0, 1.0) * 255.0) as u8, (hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+    let hex = a.color.unwrap_or(cursor);
+    let p = a.progress;
+    // the pill matches the mark: the default blue for the cursor color, else the mark's color, deepened
+    let pill = a.color.map_or(0x4F86F7, |c| {
+        let d = |v: u32| ((v & 0xFF) as f64 * 0.82) as u32;
+        (d(c >> 16) << 16) | (d(c >> 8) << 8) | d(c)
+    });
+    let mut v = ui::MarkView {
+        stroke: marks::trimmed(&marks::strokes(&a.mark), p).into(),
+        stroke_width: marks::stroke_width(&a.mark) as f32,
+        glow: true,
+        color: rgb(hex, 1.0),
+        pill_color: rgb(pill, 1.0),
+        text: a.label.as_str().into(),
+        number: if numbers && a.is_step() { a.number as i32 } else { 0 },
+        ..Default::default()
+    };
+    match &a.mark {
+        Mark::Box(r) => {
+            v.fill = marks::rounded_rect(&r.inset(-8.0, -8.0), 12.0, false).into();
+            v.fill_color = rgb(hex, 0.10 * p);
+        }
+        Mark::Highlight(r) => {
+            // a marker swipe, left to right
+            let band = r.inset(-4.0, -2.0);
+            if p > 0.0 {
+                v.fill = marks::rounded_rect(&Rect::new(band.x, band.y, band.w * p, band.h), 4.0, false).into();
+            }
+            v.fill_color = rgb(hex, 0.32);
+        }
+        Mark::Spotlight(r) => {
+            let hole = r.inset(-10.0, -10.0);
+            v.fill = format!("M-50 -50 L10000 -50 L10000 10000 L-50 10000 Z {}", marks::rounded_rect(&hole, 14.0, true)).into();
+            v.fill_color = rgb(0, 0.5 * p);
+            v.evenodd = true;
+            v.stroke = marks::rounded_rect(&hole, 14.0, false).into();
+            v.stroke_width = 2.0;
+            v.glow = false;
+            v.color = rgb(hex, 0.9 * p);
+        }
+        Mark::Tap(pt) => {
+            v.tap = true;
+            (v.x, v.y) = (pt.0 as f32, pt.1 as f32);
+            v.alpha = p as f32;
+        }
+        Mark::Note(pt) => {
+            v.note = true;
+            (v.x, v.y) = (pt.0 as f32, pt.1 as f32);
+            // hang to the right of the pin, or to the left near the edge; keep it on screen
+            let flip = pt.0 + 220.0 + 24.0 > screen.0;
+            v.note_x = (if flip { pt.0 - 14.0 - 220.0 } else { pt.0 + 14.0 }) as f32;
+            v.note_y = (pt.1 + 10.0).clamp(40.0, screen.1 - 60.0) as f32;
+            v.note_shown = p > 0.3;
+        }
+        _ => {}
+    }
+    if let Some((x, y)) = a.label_center
+        && (!a.label.is_empty() || v.number > 0)
+    {
+        v.pill = true;
+        (v.pill_x, v.pill_y) = (x as f32, y as f32);
+        v.pill_shown = p > 0.5;
+    }
+    v
 }

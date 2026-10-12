@@ -1,11 +1,14 @@
-// Quick peek: hovering the notch lists every Buddy and its latest files (04-screens.md § E3).
+// Quick peek (macOS PeekView.swift): hovering the notch lists every Buddy and its latest files, or (without
+// Buddies) the recent questions and how to start.
 
 import { Theme } from "../tokens.slint";
+import { EdgeGlow, StepRing, NotchLabel, Accent } from "../kit/notchstyle.slint";
+import { ShortcutKeyLabel } from "../kit/controls.slint";
 import { Icon, Icons } from "../icons.slint";
-import { CandyButton, DarkCapsule, IconButton } from "../kit/buttons.slint";
+import { CandyButton, DarkCapsule, IconButton, NotchPill } from "../kit/buttons.slint";
 import { AgentAvatar, BrandLogo } from "../kit/art.slint";
 import { ThumbnailStack } from "../kit/artifacts.slint";
-import { S, Agent, Modal } from "../state.slint";
+import { S, Agent, Modal, Recent } from "../state.slint";
 
 component PeekRow {
     in property <Agent> agent;
@@ -69,7 +72,7 @@ component PeekRow {
     touch := TouchArea { mouse-cursor: pointer; clicked => { S.open-home(root.agent.id); } }
 }
 
-export component Peek {
+component BuddiesPeek {
     width: 100%;
     height: 100%;
     VerticalLayout {
@@ -90,7 +93,7 @@ export component Peek {
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: Icons.gear-fill; size: 15px; frame: 26px; color: Theme.text-primary; tooltip: "Settings";
-                clicked => { S.open-settings(0); }
+                clicked => { S.open-settings(-1); }
             }
         }
         // every Buddy
@@ -135,4 +138,125 @@ export component Peek {
             }
         }
     }
+}
+
+component RecentRow {
+    in property <Recent> turn;
+    in property <bool> divider;
+    accessible-role: button;
+    accessible-label: "Open the conversation";
+    accessible-action-default => { S.open-chat(); }
+    Rectangle { background: touch.has-hover ? #ffffff0d : transparent; }
+    VerticalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.turn.question; font-size: 13.5px; font-weight: 600; color: white; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.turn.when; font-size: 11.5px; color: #ffffff66; horizontal-stretch: 0; vertical-alignment: center; }
+        }
+        Text { text: root.turn.answer; font-size: 12.5px; color: #ffffff94; wrap: word-wrap; overflow: elide; max-height: 2 * 17px; }
+    }
+    if root.divider: Rectangle {
+        x: 22px;
+        y: parent.height - 1px;
+        width: parent.width - 44px;
+        height: 1px;
+        background: #ffffff14;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { S.open-chat(); } }
+}
+
+component ShortcutLine inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> verb;
+    in property <[string]> keys;
+    spacing: 6px;
+    Text { text: root.title; font-size: 12.5px; font-weight: 600; color: white; vertical-alignment: center; }
+    Rectangle { horizontal-stretch: 1; }
+    Text { text: root.verb; font-size: 12px; color: #ffffff80; vertical-alignment: center; }
+    for k in root.keys: ShortcutKeyLabel { text: k; }
+}
+
+// The hover panel without Buddies: recent questions, or how to start when there are none.
+component RecentPeek {
+    width: 100%;
+    height: 100%;
+    EdgeGlow { color: Accent.blue; anchor: 0.4; intensity: 0.45; hotspot: false; }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 38px;
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 8px;
+            spacing: 10px;
+            BrandLogo { y: (parent.height - self.height) / 2; size: 20px; }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.gear-fill; size: 14px; frame: 26px; color: #ffffff8c; tooltip: "Settings";
+                clicked => { S.open-settings(-1); }
+            }
+        }
+        if S.recent.length == 0: VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 12px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout { alignment: center; StepRing { symbol: Icons.waveform; accent: Accent.blue; size: 42px; } }
+                VerticalLayout {
+                    spacing: 3px;
+                    NotchLabel { label: "Ask me anything"; }
+                    Text { text: "I can see your screen."; font-size: 19px; font-weight: 600; color: white; }
+                    Text { text: "Ask about it, and I'll point and draw on it."; font-size: 12.5px; color: #ffffff94; }
+                }
+            }
+            Rectangle {
+                border-radius: 14px;
+                background: #ffffff0f;
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    spacing: 8px;
+                    ShortcutLine { title: "Talk"; verb: "Hold"; keys: S.keys-talk; }
+                    ShortcutLine { title: "Type"; verb: "Double-tap"; keys: [S.keys-text[0]]; }
+                    ShortcutLine { title: "Dictate"; verb: "Hold"; keys: S.keys-dictate; }
+                }
+            }
+        }
+        if S.recent.length > 0: VerticalLayout {
+            HorizontalLayout { padding-left: 24px; padding-top: 10px; padding-bottom: 4px; NotchLabel { label: "Recent"; } }
+            for turn[i] in S.recent: RecentRow { turn: turn; divider: i < S.recent.length - 1; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 10px;
+            padding-bottom: 20px;
+            spacing: 8px;
+            if S.recent.length > 0: HorizontalLayout {
+                spacing: 5px;
+                Text { text: "Hold"; font-size: 12px; color: #ffffff80; vertical-alignment: center; }
+                for k in S.keys-talk: VerticalLayout { alignment: center; ShortcutKeyLabel { text: k; } }
+                Text { text: "to talk"; font-size: 12px; color: #ffffff80; vertical-alignment: center; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            NotchPill { text: "Open chat"; clicked => { S.open-chat(); } }
+        }
+    }
+}
+
+export component Peek {
+    width: 100%;
+    height: 100%;
+    if S.buddies: BuddiesPeek { }
+    if !S.buddies: RecentPeek { }
 }

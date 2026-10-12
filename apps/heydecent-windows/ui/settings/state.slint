@@ -1,0 +1,285 @@
+// What the Settings pages and the conversation show, beyond the core flows in `S`. Rust (src/app.rs) fills these
+// from the brain, voice, tools and skills backends; the callbacks ask it to act.
+
+// A pickable tile or pill: a model, a provider, a voice.
+export struct Choice {
+    id: string,
+    title: string,
+    detail: string,
+    badge: string,
+    badge-color: color,
+    selected: bool,
+}
+
+// One API key row (Settings → Models & Keys). status-kind: 0 not set, 1 works, 2 broken, 3 saved, 4 unreachable.
+export struct KeyRow {
+    id: string,
+    name: string,
+    status: string,
+    status-kind: int,
+    has-key: bool,
+    editing: bool,
+    checking: bool,
+    error: string,
+    note: string,
+    has-url: bool,
+    placeholder: string,
+}
+
+// A voice tile (Settings → Voice). look: which icon/color pair (VoiceLooks).
+export struct VoiceTile {
+    id: string,
+    name: string,
+    detail: string,
+    look: int,
+    selected: bool,
+    custom: bool,
+}
+
+export struct ToolInfo {
+    name: string,
+    read-only: bool,
+}
+
+// A saved tool server (Settings → Tools). kind: 0 MCP URL, 1 MCP command, 2 OpenAPI.
+export struct ToolServerRow {
+    id: string,
+    name: string,
+    kind: int,
+    status-line: string,
+    status-color: color,
+    failed: bool,
+    enabled: bool,
+    trusted: bool,
+    tools: [ToolInfo],
+    tools-label: string,
+    read-only-note: string,
+    detail: string,
+    test-title: string,
+    can-test: bool,
+    editing: bool,
+}
+
+export struct SkillRow {
+    id: string,
+    name: string,
+    source: string,
+    description: string,
+    enabled: bool,
+    imported: bool,
+}
+
+export struct FolderRow {
+    name: string,
+    path: string,
+}
+
+// One line of a conversation. role: 0 user, 1 assistant, 2 tool call, 3 note; an agent's Markdown report comes as
+// blocks: 4 heading (level 1–6), 5 bullet (marker, indent in level), 6 paragraph, 7 code, 8 rule. `first` marks the
+// block that carries the avatar; the caption rides on the last one.
+export struct ChatLine {
+    role: int,
+    text: string,
+    caption: string,
+    first: bool,
+    level: int,
+    marker: string,
+    // tool rows: the tool, what it was given and what came back (pending while it runs)
+    tool-name: string,
+    tool-detail: string,
+    tool-failed: bool,
+    tool-pending: bool,
+}
+
+// An agent session in the conversation sidebar. status: 0 idle, 1 running, 2 done, 3 failed, 4 stopped.
+export struct SessionRow {
+    id: string,
+    title: string,
+    subtitle: string,
+    status: int,
+    unread: bool,
+}
+
+export global St {
+    // ── Models & Keys ─────────────────────────────────────────────────────
+    in property <string> demo-banner;           // empty: no banner
+    in property <[Choice]> brain-models;
+    in property <string> brain-footnote;
+    in property <[Choice]> voice-models;
+    in property <string> voice-footnote;
+    in property <[Choice]> ears-options;
+    in property <string> ears-name;
+    in property <string> ears-blurb;
+    in property <bool> ears-cloud;
+    in property <string> ears-where;            // "Cloud", "Built in"
+    in property <string> ears-footnote;
+    in property <[KeyRow]> keys;
+    in-out property <bool> force-mock;
+    in property <string> latency-text: "Times one short question to the brain and one sentence of voice.";
+    in property <bool> latency-running;
+
+    // ── Memory ────────────────────────────────────────────────────────────
+    in property <string> memory-meter: "0 / 100K";
+    in property <float> memory-fraction;
+    in property <string> working-memory: "0 messages word for word, no compactions yet.";
+    in-out property <float> compact-percent: 10;
+    in property <string> compact-tokens: "100K";
+    in property <bool> compacting;
+    in property <bool> can-compact;
+    in property <bool> has-history;
+    in property <int> memory-file;              // 0 USER.md, 1 DECENT.md, 2 MEMORY.md
+    in-out property <string> memory-text;
+    in property <string> memory-blurb;
+
+    // ── Tools ─────────────────────────────────────────────────────────────
+    in property <[ToolServerRow]> servers;
+    // the add form (a-*) and the edit form (e-*): kind 0 URL, 1 command, 2 OpenAPI; spec 0 URL, 1 pasted;
+    // auth 0 none, 1 header, 2 bearer
+    in-out property <int> a-kind;
+    in-out property <string> a-name;
+    in-out property <string> a-url;
+    in-out property <string> a-header-name;
+    in-out property <string> a-header-value;
+    in-out property <string> a-command;
+    in-out property <string> a-env;
+    in-out property <bool> a-env-secret: true;
+    in-out property <int> a-spec;
+    in-out property <string> a-spec-url;
+    in-out property <string> a-spec-text;
+    in-out property <string> a-base-url;
+    in-out property <int> a-auth;
+    in-out property <string> a-auth-header;
+    in-out property <string> a-auth-value;
+    in property <bool> a-working;
+    in property <string> a-error;
+    in property <string> a-added;
+    in property <bool> a-save-anyway;
+    in-out property <int> e-kind;
+    in-out property <string> e-name;
+    in-out property <string> e-url;
+    in-out property <string> e-header-name;
+    in-out property <string> e-header-value;
+    in-out property <string> e-command;
+    in-out property <string> e-env;
+    in-out property <bool> e-env-secret: true;
+    in-out property <int> e-spec;
+    in-out property <string> e-spec-url;
+    in-out property <string> e-spec-text;
+    in-out property <string> e-base-url;
+    in-out property <int> e-auth;
+    in-out property <string> e-auth-header;
+    in-out property <string> e-auth-value;
+    in property <bool> e-working;
+    in property <string> e-error;
+    in property <string> e-added;
+    in property <bool> e-save-anyway;
+
+    // ── Skills ────────────────────────────────────────────────────────────
+    in property <[SkillRow]> skills;
+    in property <[FolderRow]> skill-folders;
+    in property <bool> suggest-claude-skills;
+    in property <string> skills-note;
+    in property <bool> skills-note-error;
+    in property <bool> importing;
+
+    // ── Control ───────────────────────────────────────────────────────────
+    in-out property <int> control-mode;         // 0 off, 1 ask first, 2 automatic
+    in-out property <bool> move-mouse: true;
+    in-out property <float> max-steps: 12;
+    in-out property <string> control-rules;
+
+    // ── Voice ─────────────────────────────────────────────────────────────
+    in property <[VoiceTile]> voices;
+    in property <[bool]> speed-dimmed: [true, false, false, false, true];
+    in property <string> speed-note;
+    in property <string> voice-source-title: "Voices from ElevenLabs";
+    in property <string> voice-source-subtitle;
+    in property <string> voice-provider: "ElevenLabs";
+    in property <bool> voice-needs-key;
+    in property <string> voice-broken;          // why the voice can't speak; empty when it can
+    in property <bool> adding-voice;
+    in property <string> add-voice-message;
+
+    // ── Microphone & dictation ────────────────────────────────────────────
+    in property <string> system-default-device;
+    in-out property <bool> prefer-builtin-mic: true;
+    in property <[string]> vocabulary;
+
+    // ── Cursor & general ──────────────────────────────────────────────────
+    in-out property <int> cursor-style;         // 0 classic, 1 arrow, 2 dot, 3 ring, 4 bird, 5 your own
+    in-out property <int> cursor-size;          // 0 small, 1 medium, 2 large
+    in property <image> custom-cursor;
+    in property <bool> has-custom-cursor;
+    in property <bool> cursor-upload-failed;
+    in-out property <bool> start-with-windows;
+    in property <string> login-note;
+
+    // ── conversation ──────────────────────────────────────────────────────
+    in property <int> chat-route;               // 0 main session, 1 an agent session
+    in property <[ChatLine]> chat;
+    in property <string> chat-streaming;        // the reply being written, empty when none
+    in property <bool> chat-thinking;
+    in property <string> chat-earlier;          // "12 earlier messages are summarized in memory", empty when none
+    in property <string> chat-summary;
+    in property <[ChatLine]> chat-folded;
+    in-out property <string> chat-draft;
+    in property <[SessionRow]> sessions;
+    in property <string> session-id;            // the open agent session
+    in property <string> session-title;
+    in property <string> session-status;
+    in property <int> session-state;            // SessionRow.status
+    in property <bool> session-running;
+    in property <bool> session-has-report;
+    in property <bool> session-deleted;
+    in property <int> session-tool-calls;
+    in-out property <string> new-task;
+
+    // ── what the pages ask Rust to do ─────────────────────────────────────
+    callback pick-brain-model(string);
+    callback pick-voice-model(string);
+    callback pick-ears(string);
+    callback key-edit(string);
+    callback key-cancel(string);
+    callback key-save(string, string);
+    callback key-test(string);
+    callback key-remove(string);
+    callback key-get(string);
+    callback run-latency();
+    callback compact-now();
+    callback memory-pick(int);
+    callback memory-edited(string);
+    callback reveal-memory();
+    callback tool-submit(bool);                 // true: the edit form
+    callback tool-save-anyway(bool);
+    callback tool-edit(string);
+    callback tool-close-edit();
+    callback tool-remove(string);
+    callback tool-test(string);
+    callback tool-enabled(string, bool);
+    callback tool-trusted(string, bool);
+    callback form-changed(bool);
+    callback skill-import();
+    callback skill-add-folder();
+    callback skill-add-claude();
+    callback skill-enabled(string, bool);
+    callback skill-reveal(string);
+    callback skill-remove(string);
+    callback folder-reveal(string);
+    callback folder-remove(string);
+    callback pick-voice(string);
+    callback remove-voice(string);
+    callback add-voice(string, string);
+    callback voice-retry();
+    callback add-word(string);
+    callback remove-word(string);
+    callback upload-cursor();
+    callback remove-cursor();
+    callback open-chat();
+    callback open-session(string);
+    callback send-message(string);
+    callback stop-session();
+    callback copy-report();
+    callback delete-session();
+    callback start-task(string);
+    callback clear-history();
+}

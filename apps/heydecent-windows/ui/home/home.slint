@@ -1,5 +1,6 @@
-// Home: an 874 × 560 window that grows out of the notch and stays attached to it (04-screens.md § G;
-// macOS HomeContainer.swift). The notch column flows into the body through concave fillets.
+// Home: an 874 × 560 window that grows out of the notch and stays attached to it (macOS HomeContainer.swift).
+// The notch column flows into the body through concave fillets. It shows Settings, the conversation, or (with
+// Buddies) a Buddy.
 
 import { Theme, Brand } from "../tokens.slint";
 import { Icon, Icons } from "../icons.slint";
@@ -11,6 +12,8 @@ import { SuggestionsView } from "suggestions.slint";
 import { AgentDetail } from "chat.slint";
 import { HomeModal } from "modals.slint";
 import { SettingsSidebar, SettingsContent } from "../settings/settings.slint";
+import { ChatSidebar, ChatView } from "conversation.slint";
+import { NotchSurface, Accent } from "../kit/notchstyle.slint";
 
 // Concave quarter that rounds the inside corner where the column meets the body.
 component Fillet inherits Path {
@@ -87,6 +90,7 @@ export component Home {
     private property <length> cw: S.hw-w;
     private property <length> ch: S.hw-h;
     private property <float> p: S.home-grow;
+    private property <bool> agent-route: !S.route-settings && !S.route-chat;
     width: 874px;
     height: root.ch + 560px;
 
@@ -136,17 +140,21 @@ export component Home {
         clip: true;
         opacity: Math.max(0, Math.min(1, (root.p - 0.3) / 0.5));
 
-        // detail background
-        Rectangle { background: @linear-gradient(180deg, #000000 0%, #141414 18%, #1C1C1C 50%, #1E1E1E 100%); }
+        // Settings and the conversation sit on black with the page's accent glowing in from the left; a Buddy
+        // gets the graphite gradient
+        if root.agent-route: Rectangle { background: @linear-gradient(180deg, #000000 0%, #141414 18%, #1C1C1C 50%, #1E1E1E 100%); }
+        if !root.agent-route: NotchSurface { accent: Accent.current; reach: 2.4; anchor: 0.5; intensity: 0.32; hotspot: false; }
 
         HorizontalLayout {
             if S.route-settings: SettingsSidebar { }
-            if !S.route-settings && !S.sidebar-collapsed && !S.preview-open: sidebar := HomeSidebar { }
+            if S.route-chat: ChatSidebar { }
+            if root.agent-route && !S.sidebar-collapsed && !S.preview-open: sidebar := HomeSidebar { }
             Rectangle {
                 horizontal-stretch: 1;
                 if S.route-settings: SettingsContent { }
-                if !S.route-settings && S.selected-id == "suggestions": SuggestionsView { }
-                if !S.route-settings && S.selected-id != "suggestions": AgentDetail {
+                if S.route-chat: ChatView { }
+                if root.agent-route && S.selected-id == "suggestions": SuggestionsView { }
+                if root.agent-route && S.selected-id != "suggestions": AgentDetail {
                     agent: S.current-agent;
                 }
             }
@@ -159,16 +167,17 @@ export component Home {
             padding-left: 16px;
             padding-right: 16px;
             spacing: 4px;
-            if S.sidebar-collapsed && !S.route-settings && !S.preview-open: IconButton {
+            if S.sidebar-collapsed && root.agent-route && !S.preview-open: IconButton {
                 icon: Icons.sidebar-left; size: 14px; frame: 30px; tooltip: "Show sidebar";
                 clicked => { S.sidebar-collapsed = false; }
             }
             Rectangle { horizontal-stretch: 1; }
-            if !(S.profile-open && !S.route-settings) && !S.preview-open: IconButton {
+            // the compact view is the Buddies peek
+            if S.buddies && !(S.profile-open && root.agent-route) && !S.preview-open: IconButton {
                 icon: Icons.compact; size: 14px; frame: 30px; tooltip: "Compact view";
                 clicked => { S.compact-view(); }
             }
-            if !(S.profile-open && !S.route-settings) && !S.preview-open: IconButton {
+            if !(S.profile-open && root.agent-route) && !S.preview-open: IconButton {
                 icon: Icons.xmark; size: 15px; frame: 30px; tooltip: "Close";
                 clicked => { S.close-home(); }
             }
@@ -183,7 +192,7 @@ export component Home {
     }
 
     // the ⓘ popover hangs below the button, outside the window like an NSPopover
-    if S.shortcuts-popover && !S.route-settings && !S.sidebar-collapsed && !S.preview-open: Rectangle {
+    if S.shortcuts-popover && root.agent-route && !S.sidebar-collapsed && !S.preview-open: Rectangle {
         TouchArea { clicked => { S.shortcuts-popover = false; } }
         ShortcutsPopover {
             x: 187px - self.width / 2;

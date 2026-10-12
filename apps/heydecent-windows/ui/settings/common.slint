@@ -1,0 +1,338 @@
+// Pieces shared by the Settings pages (macOS SettingsPages.swift, InsetFieldBackground.swift, ChatView's MemoryMeter).
+
+import { Theme } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { CandyToggle, SettingsRow, LinkArrow, PageHeader } from "../kit/controls.slint";
+import { Accent } from "../kit/notchstyle.slint";
+import { S } from "../state.slint";
+
+export global SettingsInfo {
+    out property <[string]> titles: ["General", "Voice", "Microphone", "Dictation", "Shortcuts", "Cursor", "Agents",
+        "Integrations", "Models & Keys", "Memory", "Tools", "Skills", "Control"];
+    out property <[Glyph]> icons: [Icons.gear-fill, Icons.waveform, Icons.mic-fill, Icons.ibeam, Icons.command,
+        Icons.cursor-arrow, Icons.hexagrid-fill, Icons.puzzle-fill, Icons.key-fill, Icons.brain, Icons.wrench,
+        Icons.stack-fill, Icons.cursor-click];
+    // each page gets its own color, like the setup steps
+    out property <[color]> accents: [Accent.lavender, Accent.pink, Accent.amber, Accent.teal, Accent.blue, Accent.blue,
+        Accent.lavender, Accent.lavender, Accent.mint, Accent.peach, Accent.teal, Accent.amber, Accent.blue];
+}
+
+// The page title with the section's ring.
+export component Header inherits PageHeader {
+    symbol: SettingsInfo.icons[S.section];
+}
+
+// Small grey note under a settings block.
+export component Note {
+    in property <string> text;
+    in property <color> color: Theme.text-tertiary-13;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Text { text: root.text; font-size: 11px; color: root.color; wrap: word-wrap; }
+    }
+}
+
+export component ToggleRow inherits SettingsRow {
+    in-out property <bool> on;
+    in property <string> key;
+    callback toggled(bool);
+    CandyToggle { on <=> root.on; toggled(v) => { S.setting-changed(root.key); root.toggled(v); } }
+}
+
+// A row that behaves like a link (↗ on the right).
+export component LinkRow inherits SettingsRow {
+    clickable: true;
+    LinkArrow { }
+}
+
+// Segmented pills (speech speed, cursor size, memory files, tool kinds): the selected one is the accent capsule.
+export component Pills {
+    in property <[string]> options;
+    in-out property <int> selected;
+    in property <length> pill-height: 26px;
+    in property <length> font-size: 12.5px;
+    in property <length> padding-x: 14px;
+    in property <length> min-pill: 0;
+    in property <bool> mono;
+    in property <[bool]> dimmed;
+    in property <bool> boxed;                   // on a group background with 8 px around
+    callback picked(int);
+    horizontal-stretch: 0;
+    if root.boxed: Rectangle { border-radius: 12px; background: #ffffff0f; }
+    HorizontalLayout {
+        padding: root.boxed ? 8px : 0;
+        spacing: 6px;
+        for label[i] in root.options: Rectangle {
+            height: root.pill-height;
+            min-width: Math.max(root.min-pill, t.preferred-width + 2 * root.padding-x);
+            horizontal-stretch: 0;
+            border-radius: self.height / 2;
+            background: root.selected == i ? Accent.current : touch.has-hover ? #ffffff1a : #ffffff14;
+            t := Text {
+                text: label;
+                font-size: root.font-size;
+                font-weight: 600;
+                font-family: root.mono ? Theme.mono : Theme.font;
+                color: root.selected == i ? black : Theme.text-secondary.with-alpha(root.dimmed.length > i && root.dimmed[i] ? 0.5 : 1);
+            }
+            touch := TouchArea { mouse-cursor: pointer; clicked => { root.selected = i; root.picked(i); } }
+        }
+    }
+}
+
+// A recessed well for text inside a group: darker than the group, accent rim while focused.
+export component InsetField {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> mono;
+    in property <bool> password;
+    in property <length> radius: 8px;
+    in property <bool> enabled: true;
+    in property <Glyph> icon;
+    out property <bool> focused: input.has-focus;
+    callback accepted();
+    callback edited(string);
+    public function focus-input() { input.focus(); }
+    public function clear() { input.text = ""; }
+    height: 30px;
+    horizontal-stretch: 1;
+    Rectangle {
+        border-radius: root.radius;
+        background: #00000073;
+        border-width: 1px;
+        border-color: input.has-focus ? Accent.current.with-alpha(0.8) : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+        if root.icon.s != "" || root.icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.icon; size: 12px; color: Theme.text-secondary; stroke-width: 2.2px;
+        }
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            if input.text == "": Text {
+                x: 0;
+                text: root.placeholder;
+                font-size: 13px;
+                font-family: root.mono ? Theme.mono : Theme.font;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                text <=> root.text;
+                font-size: 13px;
+                font-family: root.mono ? Theme.mono : Theme.font;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                enabled: root.enabled;
+                input-type: root.password ? InputType.password : InputType.text;
+                selection-background-color: #4F86F780;
+                accepted => { root.accepted(); }
+                edited => { root.edited(self.text); }
+            }
+        }
+    }
+}
+
+// A labelled field in a form (Settings → Tools).
+export component FormField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> mono;
+    in property <bool> password;
+    callback accepted();
+    callback edited();
+    spacing: 5px;
+    Text { text: root.label; font-size: 11.5px; font-weight: 600; color: #ffffff8c; }
+    InsetField {
+        placeholder: root.placeholder; text <=> root.text; mono: root.mono; password: root.password;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+    }
+}
+
+// Multi-line text in a well that scrolls to keep the caret in view.
+export component InsetEditor {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    in property <length> font-size: 12.5px;
+    in property <length> radius: 8px;
+    in property <bool> enabled: true;
+    callback edited(string);
+    Rectangle {
+        border-radius: root.radius;
+        background: #00000073;
+        border-width: 1px;
+        border-color: input.has-focus ? Accent.current.with-alpha(0.8) : transparent;
+    }
+    if input.text == "": Text {
+        x: 11px;
+        y: 8px;
+        text: root.placeholder;
+        font-size: root.font-size;
+        font-family: root.mono ? Theme.mono : Theme.font;
+        color: Theme.text-secondary;
+    }
+    flick := Flickable {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        content-height: Math.max(self.height, input.preferred-height);
+        input := TextInput {
+            width: flick.width;
+            height: Math.max(flick.height, self.preferred-height);
+            text <=> root.text;
+            single-line: false;
+            wrap: word-wrap;
+            enabled: root.enabled;
+            font-size: root.font-size;
+            font-family: root.mono ? Theme.mono : Theme.font;
+            color: #ffffffe0;
+            selection-background-color: #4F86F780;
+            edited => { root.edited(self.text); }
+            cursor-position-changed(p) => {
+                if p.y + flick.content-y < 0 {
+                    flick.content-y = -p.y;
+                } else if p.y + 18px + flick.content-y > flick.height {
+                    flick.content-y = flick.height - p.y - 18px;
+                }
+            }
+        }
+    }
+    TouchArea {
+        // clicks below the last line still focus the text
+        y: input.preferred-height + 8px;
+        height: Math.max(0px, parent.height - self.y);
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+}
+
+// A flat slider in the page's accent.
+export component FlatSlider {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    callback changed(float);
+    height: 20px;
+    private property <float> fraction: (root.value - root.minimum) / Math.max(0.0001, root.maximum - root.minimum);
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff1f;
+    }
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        width: (parent.width - 18px) * root.fraction + 9px;
+        x: 0;
+        height: 4px;
+        border-radius: 2px;
+        background: Accent.current;
+    }
+    Rectangle {
+        x: (parent.width - 18px) * root.fraction;
+        y: (parent.height - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: white;
+        drop-shadow-color: #0000004d;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function set(x: length) {
+            let f = Math.max(0, Math.min(1, (x - 9px) / Math.max(1px, root.width - 18px)));
+            let v = root.minimum + Math.round(f * (root.maximum - root.minimum) / root.step) * root.step;
+            if v != root.value { root.value = v; root.changed(v); }
+        }
+        pointer-event(e) => { if e.kind == PointerEventKind.down { self.set(self.mouse-x); } }
+        moved => { if self.pressed { self.set(self.mouse-x); } }
+    }
+}
+
+// How full the conversation's working memory is, against the compaction threshold.
+export component MemoryMeter {
+    in property <string> text;
+    in property <float> fraction;
+    height: 28px;
+    horizontal-stretch: 0;
+    Rectangle { border-radius: 14px; background: #ffffff0f; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Rectangle {
+            width: 56px;
+            height: 5px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2.5px;
+            background: #ffffff1a;
+            Rectangle {
+                x: 0;
+                width: Math.max(4px, 56px * Math.min(1, root.fraction));
+                border-radius: 2.5px;
+                background: root.fraction > 0.85 ? Accent.amber : Accent.blue;
+            }
+        }
+        Text { text: root.text; font-size: 11px; font-weight: 600; color: #ffffff8c; vertical-alignment: center; }
+    }
+}
+
+// A small round icon button for rows.
+export component RoundIconButton {
+    in property <Glyph> icon;
+    in property <string> tooltip;
+    in property <color> color: #ffffff99;
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+    Rectangle { border-radius: 13px; background: touch.has-hover ? #ffffff1a : #ffffff12; }
+    Icon { glyph: root.icon; size: 12px; color: root.color; stroke-width: 2px; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Dark capsule with an icon and a label ("Remove", "Edit", "Show in Explorer").
+export component GhostButton {
+    in property <string> text;
+    in property <Glyph> icon;
+    in property <color> fg: Theme.text-secondary;
+    in property <length> button-height: 28px;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: root.button-height;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    opacity: root.enabled ? 1 : 0.5;
+    Rectangle { border-radius: self.height / 2; background: touch.pressed ? #ffffff0d : touch.has-hover ? #ffffff1c : #ffffff14; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 5px;
+        alignment: center;
+        if root.icon.s != "" || root.icon.f != "": Icon {
+            y: (parent.height - self.height) / 2;
+            glyph: root.icon; size: 12px; color: root.fg; stroke-width: 1.8px;
+        }
+        Text { text: root.text; font-size: 12.5px; font-weight: 600; color: root.fg; vertical-alignment: center; }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

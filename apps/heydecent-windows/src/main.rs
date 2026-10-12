@@ -2,13 +2,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod audio;
+mod brain;
+mod control;
 mod cursor;
 mod data;
 mod keys;
-mod mic;
+mod marks;
 mod motion;
 mod platform;
 mod scenes;
+mod tools;
 mod tray;
 
 #[allow(clippy::all, clippy::pedantic)]

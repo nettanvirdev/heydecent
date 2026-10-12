@@ -1,8 +1,10 @@
 // Inputs, meters, badges and settings scaffolding (03-components.md; macOS Design/Components.swift).
 
-import { Theme } from "../tokens.slint";
+import { Theme, Ink } from "../tokens.slint";
 import { Icon, Icons } from "../icons.slint";
-import { CandyCapsule } from "buttons.slint";
+import { Accent, NotchLabel } from "notchstyle.slint";
+import { Glyph } from "../icons.slint";
+import { StepRing } from "notchstyle.slint";
 
 // 48 × 26 candy toggle with a black knob when on.
 export component CandyToggle {
@@ -14,12 +16,10 @@ export component CandyToggle {
     accessible-checked: root.on;
     accessible-action-default => { root.on = !root.on; root.toggled(root.on); }
 
-    if root.on: CandyCapsule { outer-ring: false; }
-    if !root.on: Rectangle {
+    Rectangle {
         border-radius: self.height / 2;
-        background: Theme.toggle-off;
-        border-width: 1px;
-        border-color: #ffffff0f;
+        background: root.on ? Accent.current : #ffffff24;
+        animate background { duration: 200ms; }
     }
     knob := Rectangle {
         width: 20px;
@@ -28,7 +28,7 @@ export component CandyToggle {
         x: root.on ? parent.width - 23px : 3px;
         animate x { duration: 280ms; easing: cubic-bezier(0.3, 1.25, 0.45, 1); }
         border-radius: 10px;
-        background: root.on ? @radial-gradient(circle, #2A2A2A 0%, #000000 100%) : @linear-gradient(180deg, #F2F2F2 0%, #C9C9CB 100%);
+        background: white;
         drop-shadow-color: #0000004d;
         drop-shadow-blur: 1.5px;
         drop-shadow-offset-y: 1px;
@@ -45,20 +45,26 @@ export component KeyCap {
     in property <string> label;
     in property <bool> pressed;
     in property <length> size: 84px;
+    in property <bool> light;               // on the light setup card
+    private property <color> pressed-tint: root.light ? #3D6FE8 : #7FA6FF;
     width: root.size;
     height: root.size;
 
     Rectangle {
+        y: root.pressed ? 1.5px : 0;
+        animate y { duration: 120ms; easing: ease-out; }
         border-radius: root.size * 0.13;
-        background: @linear-gradient(180deg, #2B2B30 0%, #1D1D21 100%);
+        background: root.light ? @linear-gradient(180deg, #FFFFFF 0%, #F1EFF5 100%) : @linear-gradient(180deg, #2B2B30 0%, #1D1D21 100%);
         border-width: root.pressed ? 1.5px : 1px;
-        border-color: root.pressed ? Theme.cursor-blue : #ffffff12;
-        drop-shadow-color: root.pressed ? Theme.cursor-blue.with-alpha(0.55) : #00000073;
-        drop-shadow-blur: root.pressed ? 10px : 6px;
-        drop-shadow-offset-y: root.pressed ? 0 : 3px;
+        border-color: root.pressed ? Theme.cursor-blue : root.light ? #00000012 : #ffffff12;
+        drop-shadow-color: root.pressed ? Theme.cursor-blue.with-alpha(0.45) : root.light ? #0000001a : #00000073;
+        drop-shadow-blur: root.pressed ? 10px : root.light ? 5px : 6px;
+        drop-shadow-offset-y: root.pressed ? 0 : root.light ? 2px : 3px;
         animate border-color, drop-shadow-color { duration: 120ms; easing: ease-out; }
     }
     VerticalLayout {
+        y: root.pressed ? 1.5px : 0;
+        animate y { duration: 120ms; easing: ease-out; }
         alignment: center;
         spacing: root.size * 0.08;
         Text {
@@ -66,7 +72,7 @@ export component KeyCap {
             // a word ("Ctrl") reads at the size the Mac's single glyph does
             font-size: root.symbol.character-count > 1 ? root.size * 0.24 : root.size * 0.30;
             font-weight: 600;
-            color: root.pressed ? #7FA6FF : Theme.text-primary;
+            color: root.pressed ? root.pressed-tint : root.light ? Ink.primary : Theme.text-primary;
             horizontal-alignment: center;
             animate color { duration: 120ms; }
         }
@@ -74,7 +80,7 @@ export component KeyCap {
             text: root.label;
             font-size: Math.max(8px, root.size * 0.13);
             font-weight: 500;
-            color: root.pressed ? #9DB8FF : Theme.text-secondary;
+            color: root.pressed ? root.pressed-tint.with-alpha(0.85) : root.light ? Ink.secondary : Theme.text-secondary;
             horizontal-alignment: center;
             animate color { duration: 120ms; }
         }
@@ -86,7 +92,7 @@ export component ShortcutKeyLabel {
     in property <string> text;
     height: 22px;
     horizontal-stretch: 0;
-    Rectangle { border-radius: 5px; background: #3A3A3C; }
+    Rectangle { border-radius: 6px; background: #ffffff1a; }
     HorizontalLayout {
         padding-left: 7px;
         padding-right: 7px;
@@ -105,6 +111,7 @@ export component ShortcutKeyLabel {
 export component ProgressDots {
     in property <int> count: 7;
     in property <int> current;
+    in property <bool> light;
     height: 6px;
     width: (root.count - 1) * (6px + 8px) + 22px;
     for i in root.count: Rectangle {
@@ -112,7 +119,7 @@ export component ProgressDots {
         width: i == root.current ? 22px : 6px;
         height: 6px;
         border-radius: 3px;
-        background: i == root.current ? Theme.candy2 : i < root.current ? #9DB6F5 : #3A3B46;
+        background: i == root.current ? Theme.candy2 : i < root.current ? (root.light ? #A9B9EE : #9DB6F5) : (root.light ? #D8D4E2 : #3A3B46);
         border-width: 1px;
         border-color: i == root.current ? Theme.candy-border.with-alpha(0.9) : transparent;
         animate x, width, background { duration: 400ms; easing: cubic-bezier(0.25, 1.1, 0.4, 1); }
@@ -142,6 +149,7 @@ export component MicMeter {
     in property <length> spacing: 7px;
     in property <length> idle-height: 26px;
     in property <length> peak: 52px;
+    in property <bool> light;
     width: root.bars * root.bar-width + (root.bars - 1) * root.spacing;
     height: root.peak;
     for i in root.bars: Rectangle {
@@ -153,7 +161,7 @@ export component MicMeter {
         height: root.idle-height + (root.peak - root.idle-height) * (self.lit ? (1 - self.distance * 0.6) * root.level : 0);
         y: (root.height - self.height) / 2;
         border-radius: root.bar-width / 2;
-        background: self.lit ? Theme.meter-blue : Theme.meter-idle;
+        background: self.lit ? Theme.meter-blue : root.light ? #DCD8E6 : Theme.meter-idle;
         animate height { duration: 90ms; easing: ease-out; }
     }
 }
@@ -203,9 +211,7 @@ export component CheckBadge {
     height: root.size;
     Rectangle {
         border-radius: root.size / 2;
-        background: @linear-gradient(180deg, Theme.candy0 0%, Theme.candy2 100%);
-        border-width: 1px;
-        border-color: Theme.candy-border;
+        background: Accent.current;
     }
     Icon {
         glyph: Icons.checkmark;
@@ -215,7 +221,7 @@ export component CheckBadge {
     }
 }
 
-// Tile behind style cards, voices, cursor colors, languages, plans.
+// Tile behind voices, cursor styles, languages. Only the selected tile gets a border: plain, no glow.
 export component SelectionTile {
     width: 100%;
     height: 100%;
@@ -223,17 +229,9 @@ export component SelectionTile {
     in property <length> radius: 14px;
     Rectangle {
         border-radius: root.radius;
-        background: @linear-gradient(180deg, #26262C 0%, #1A1A1F 100%);
-        border-width: root.selected ? 2px : 1px;
-        border-color: root.selected ? #C4D6FB : #ffffff14;
-        drop-shadow-color: root.selected ? #9DB8FF40 : transparent;
-        drop-shadow-blur: 8px;
-    }
-    if root.selected: Rectangle {
-        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
-        border-radius: root.radius - 2px;
-        border-width: 1px;
-        border-color: Theme.candy-border.with-alpha(0.8);
+        background: root.selected ? #ffffff1a : #ffffff0f;
+        border-width: root.selected ? 1.5px : 0;
+        border-color: #ffffffbf;
     }
     @children
 }
@@ -245,19 +243,13 @@ export component SectionLabel {
     HorizontalLayout {
         padding-left: 4px;
         padding-top: root.top;
-        Text {
-            text: root.text.to-uppercase();
-            font-size: 10.5px;
-            font-weight: 600;
-            letter-spacing: 1.3px;
-            color: Theme.section-label;
-        }
+        NotchLabel { label: root.text; }
     }
 }
 
 export component GroupBackground inherits Rectangle {
-    border-radius: 12px;
-    background: Theme.group;
+    border-radius: 16px;
+    background: #ffffff0f;
 }
 
 // A settings group: rows stacked, separated by `Divider`s.
@@ -268,12 +260,12 @@ export component SettingsGroup inherits GroupBackground {
 }
 
 export component Divider {
-    in property <length> inset: 14px;
+    in property <length> inset: 16px;
     height: 1px;
     Rectangle {
         x: root.inset;
         width: parent.width - 2 * root.inset;
-        background: #ffffff12;
+        background: #ffffff0f;
     }
 }
 
@@ -333,13 +325,25 @@ export component LinkArrow {
     height: 13px;
 }
 
+// Page title in the notch-card style: accent ring, tracked label, big title, soft subtitle.
 export component PageHeader {
     in property <string> title;
     in property <string> subtitle;
-    VerticalLayout {
-        spacing: 4px;
-        Text { text: root.title; font-size: 20px; font-weight: 700; color: Theme.text-primary; }
-        Text { text: root.subtitle; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+    in property <Glyph> symbol;
+    HorizontalLayout {
+        spacing: 16px;
+        padding-bottom: 8px;
+        if root.symbol.s != "" || root.symbol.f != "": VerticalLayout {
+            alignment: center;
+            StepRing { symbol: root.symbol; accent: Accent.current; size: 46px; }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            alignment: center;
+            NotchLabel { label: "Settings"; }
+            Text { text: root.title; font-size: 22px; font-weight: 600; color: white; }
+            Text { text: root.subtitle; font-size: 13px; color: #ffffff94; wrap: word-wrap; }
+        }
     }
 }
 

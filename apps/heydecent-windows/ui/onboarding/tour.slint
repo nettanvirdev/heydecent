@@ -1,13 +1,14 @@
-// Phase D: the 7-step hands-on tour (04-screens.md § D; macOS TourView.swift).
+// Phase D: the hands-on tour on the light setup card (macOS TourView.swift). Five steps, or seven with Buddies
+// (the interview and the "one more thing" reveal).
 
-import { Theme, Brand, Motion } from "../tokens.slint";
+import { Theme, Brand, Motion, Ink } from "../tokens.slint";
 import { Icon, Icons } from "../icons.slint";
 import { CandyButton, CandyCapsule, TextLink, EmbossedText } from "../kit/buttons.slint";
 import { KeyCap, ProgressDots, MicMeter, BarsGlyph } from "../kit/controls.slint";
 import { HeroTriangle, CloudMascot } from "../kit/art.slint";
-import { SpeechChip, PeachBubble } from "../kit/bubbles.slint";
+import { LightSpeechChip, PeachBubble } from "../kit/bubbles.slint";
 import { S, Voice } from "../state.slint";
-import { StepPane, StepTitle } from "steps.slint";
+import { StepPane, StepTitle, SetupButton } from "steps.slint";
 
 component TourTitle inherits VerticalLayout {
     in property <string> title;
@@ -17,27 +18,33 @@ component TourTitle inherits VerticalLayout {
     StepTitle { title: root.title; subtitle: root.subtitle; title-size: 19px; max-text-width: root.max-text-width; }
 }
 
+// On the last step tour-next finishes the tour.
 component ContinueButton inherits HorizontalLayout {
     in property <bool> enabled: true;
     alignment: center;
-    padding-bottom: 24px;
-    CandyButton { glass: true; text: "Continue"; height: 40px; font-size: 15px; padding-x: 24px; enabled: root.enabled; clicked => { S.tour-next(); } }
+    padding-bottom: 30px;
+    SetupButton {
+        button-width: 230px;
+        text: S.tour-index == S.tour-count - 1 && S.tour-step != 6 ? "Finish" : "Continue";
+        enabled: root.enabled;
+        clicked => { S.tour-next(); }
+    }
 }
 
 component HoldKeysRow inherits HorizontalLayout {
     in property <string> trailing: "and say";
     alignment: center;
     spacing: 10px;
-    Text { text: "Hold"; font-size: 13.5px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
-    KeyCap { symbol: S.keys-talk[0]; label: S.keys-talk[0] == "Ctrl" ? "control" : S.keys-talk[0].to-lowercase(); pressed: S.held-ctrl; }
-    KeyCap { symbol: S.keys-talk[1]; label: S.keys-talk[1].to-lowercase(); pressed: S.held-alt; }
-    Text { text: root.trailing; font-size: 13.5px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
+    Text { text: "Hold"; font-size: 13.5px; font-weight: 500; color: Ink.secondary; vertical-alignment: center; }
+    KeyCap { light: true; symbol: S.keys-talk[0]; label: S.keys-talk[0] == "Ctrl" ? "control" : S.keys-talk[0].to-lowercase(); pressed: S.held-ctrl; }
+    KeyCap { light: true; symbol: S.keys-talk[1]; label: S.keys-talk[1].to-lowercase(); pressed: S.held-alt; }
+    Text { text: root.trailing; font-size: 13.5px; font-weight: 500; color: Ink.secondary; vertical-alignment: center; }
 }
 
 component Status inherits Text {
     font-size: 12px;
     font-weight: 500;
-    color: Theme.text-secondary;
+    color: Ink.secondary;
     horizontal-alignment: center;
 }
 
@@ -66,8 +73,8 @@ component HearStep {
             title: "First, can I hear you?";
             subtitle: "Say anything out loud. If the bars dance, your mic works. I hear best on built-in or wired mics: Bluetooth ones get flaky.";
         }
-        HorizontalLayout { padding-top: 64px; alignment: center; MicMeter { level: S.mic-level; } }
-        HorizontalLayout { padding-top: 44px; alignment: center; SpeechChip { text: "Testing, testing, 1, 2, 3"; active: S.mic-level > 0.3; } }
+        HorizontalLayout { padding-top: 64px; alignment: center; MicMeter { level: S.mic-level; light: true; } }
+        HorizontalLayout { padding-top: 44px; alignment: center; LightSpeechChip { text: "Testing, testing, 1, 2, 3"; active: S.mic-level > 0.3; } }
         HorizontalLayout {
             padding-top: 14px;
             alignment: center;
@@ -75,16 +82,19 @@ component HearStep {
                 height: 38px;
                 width: picker-row.preferred-width;
                 border-radius: 10px;
-                background: #1C1D24;
+                background: white;
                 border-width: 1px;
-                border-color: #ffffff1f;
+                border-color: #0000000f;
+                drop-shadow-color: #00000012;
+                drop-shadow-blur: 10px;
+                drop-shadow-offset-y: 2px;
                 picker-row := HorizontalLayout {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 9px;
-                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.mic; size: 14px; color: Theme.text-secondary; stroke-width: 1.6px; }
-                    Text { text: S.input-device; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; max-width: 260px; }
-                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.chevron-up-down; size: 12px; color: Theme.text-secondary; stroke-width: 2.2px; }
+                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.mic; size: 14px; color: Ink.secondary; stroke-width: 1.6px; }
+                    Text { text: S.input-device; font-size: 13.5px; font-weight: 600; color: Ink.primary; vertical-alignment: center; overflow: elide; max-width: 260px; }
+                    Icon { y: (parent.height - self.height) / 2; glyph: Icons.chevron-up-down; size: 12px; color: Ink.secondary; stroke-width: 2.2px; }
                 }
                 TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
                 menu := PopupWindow {
@@ -118,7 +128,7 @@ component TalkStep {
     VerticalLayout {
         TourTitle { title: "This is how you talk to me"; subtitle: "Hold the keys down, say hi or tell me your name, then let go. I'm listening the whole time you hold them."; }
         HoldKeysRow { padding-top: 70px; }
-        HorizontalLayout { padding-top: 14px; alignment: center; SpeechChip { text: "Hi! Nice to meet you"; active: S.voice == Voice.listening; } }
+        HorizontalLayout { padding-top: 14px; alignment: center; LightSpeechChip { text: "Hi! Nice to meet you"; active: S.voice == Voice.listening; } }
         Status { text: S.tour-status; height: 14px + 16px; vertical-alignment: bottom; }
         Rectangle { vertical-stretch: 1; }
         ContinueButton { enabled: S.tour-done[1]; }
@@ -217,22 +227,25 @@ component CuriousStep {
                         x: 330px + 18px;
                         width: 198px;
                         border-radius: 26px;
-                        background: #1C1D22;
+                        background: white;
                         border-width: 1px;
-                        border-color: #ffffff1a;
+                        border-color: #0000000f;
+                        drop-shadow-color: #00000012;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-offset-y: 2px;
                         HorizontalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             spacing: 9px;
-                            Icon { y: (parent.height - self.height) / 2; glyph: Icons.keyboard; size: 16px; color: Theme.text-tertiary; stroke-width: 1.5px; }
+                            Icon { y: (parent.height - self.height) / 2; glyph: Icons.keyboard; size: 16px; color: Ink.tertiary; stroke-width: 1.5px; }
                             Rectangle {
                                 clip: true;
                                 horizontal-stretch: 1;
-                                if S.interview-typed == "": Text { x: 0; text: "Or type here"; font-size: 14px; color: Theme.text-tertiary; vertical-alignment: center; }
+                                if S.interview-typed == "": Text { x: 0; text: "Or type here"; font-size: 14px; color: Ink.tertiary; vertical-alignment: center; }
                                 TextInput {
                                     text <=> S.interview-typed;
                                     font-size: 14px;
-                                    color: Theme.text-primary;
+                                    color: Ink.primary;
                                     vertical-alignment: center;
                                     single-line: true;
                                     enabled: !S.interview-speaking;
@@ -268,7 +281,7 @@ component DrawStep {
         HorizontalLayout {
             padding-top: 14px;
             alignment: center;
-            SpeechChip { text: "Find and draw something interesting on my screen"; active: S.voice == Voice.listening; limit: 300px; }
+            LightSpeechChip { text: "Find and draw something interesting on my screen"; active: S.voice == Voice.listening; limit: 300px; }
         }
         Status { text: S.tour-status; height: 14px + 16px; vertical-alignment: bottom; }
         Rectangle { vertical-stretch: 1; }
@@ -343,20 +356,23 @@ component CircleStep {
             padding-top: 14px;
             alignment: center;
             spacing: 7px;
-            Text { text: "Hold"; font-size: 12px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
-            KeyCap { symbol: S.keys-talk[0]; label: "control"; pressed: S.held-ctrl; size: 43px; }
-            KeyCap { symbol: S.keys-talk[1]; label: S.keys-talk[1].to-lowercase(); pressed: S.held-alt; size: 43px; }
-            Text { text: "and"; font-size: 12px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
+            Text { text: "Hold"; font-size: 12px; font-weight: 500; color: Ink.secondary; vertical-alignment: center; }
+            KeyCap { light: true; symbol: S.keys-talk[0]; label: "control"; pressed: S.held-ctrl; size: 43px; }
+            KeyCap { light: true; symbol: S.keys-talk[1]; label: S.keys-talk[1].to-lowercase(); pressed: S.held-alt; size: 43px; }
+            Text { text: "and"; font-size: 12px; font-weight: 500; color: Ink.secondary; vertical-alignment: center; }
             Rectangle {
                 width: 43px;
                 height: 43px;
                 border-radius: 6px;
-                background: @linear-gradient(180deg, #2B2B30 0%, #1D1D21 100%);
+                background: @linear-gradient(180deg, #FFFFFF 0%, #F1EFF5 100%);
                 border-width: 1px;
-                border-color: #ffffff12;
+                border-color: #00000012;
+                drop-shadow-color: #0000001a;
+                drop-shadow-blur: 8px;
+                drop-shadow-offset-y: 2px;
                 Icon { glyph: Icons.scribble; size: 20px; color: Theme.cursor-blue; stroke-width: 2.2px; }
             }
-            Text { text: "highlight anything, then ask"; font-size: 12px; font-weight: 500; color: Theme.text-secondary; vertical-alignment: center; }
+            Text { text: "highlight anything, then ask"; font-size: 12px; font-weight: 500; color: Ink.secondary; vertical-alignment: center; }
         }
         Rectangle { vertical-stretch: 1; }
         ContinueButton { enabled: S.tour-done[4]; }
@@ -371,7 +387,7 @@ component TypeStep {
             title: "Not in the mood to talk? Type";
             subtitle: "Double-tap " + S.keys-text[0] + " and you can just talk to me ChatGPT style. But, just a note I use Claude in the background!";
         }
-        HorizontalLayout { padding-top: 84px; alignment: center; KeyCap { symbol: S.keys-text[0]; label: "control"; pressed: S.held-ctrl; } }
+        HorizontalLayout { padding-top: 84px; alignment: center; KeyCap { light: true; symbol: S.keys-text[0]; label: "control"; pressed: S.held-ctrl; } }
         Status { text: S.tour-done[5] ? "nice, that's it!" : "tap it twice, quickly"; height: 16px + 16px; vertical-alignment: bottom; }
         Rectangle { vertical-stretch: 1; }
         ContinueButton { }
@@ -391,7 +407,7 @@ component OneMoreStep {
         HorizontalLayout {
             padding-top: 22px;
             alignment: center;
-            CandyButton { glass: true; text: "Show me"; height: 40px; font-size: 15px; padding-x: 22px; clicked => { S.finish-tour(); } }
+            SetupButton { button-width: 230px; text: "Show me"; clicked => { S.finish-tour(); } }
         }
         Rectangle { vertical-stretch: 1; }
     }
@@ -404,26 +420,26 @@ export component Tour {
     Rectangle {
         y: 24px;
         height: 30px;
-        ProgressDots { count: 7; current: S.tour-step; }
+        ProgressDots { count: S.tour-count; current: S.tour-index; light: true; }
         HorizontalLayout {
             padding-left: 22px;
             padding-right: 22px;
             spacing: 14px;
-            if S.tour-step != 0: TextLink { text: "Back"; chevron: true; font-size: 13px; clicked => { S.tour-back(); } }
+            if S.tour-index > 0: TextLink { light: true; text: "Back"; chevron: true; font-size: 13px; clicked => { S.tour-back(); } }
             Rectangle { horizontal-stretch: 1; }
-            if S.tour-step != 0: Rectangle {
+            if S.tour-index > 0: Rectangle {
                 width: 20px;
                 accessible-role: button;
                 accessible-label: S.music-on ? "Mute music" : "Play music";
                 Icon {
                     glyph: S.music-on ? Icons.music-note : Icons.speaker-slash;
                     size: 15px;
-                    color: music.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    color: music.has-hover ? Ink.primary : Ink.secondary;
                     stroke-width: 1.6px;
                 }
                 music := TouchArea { mouse-cursor: pointer; clicked => { S.music-on = !S.music-on; } }
             }
-            if S.tour-step != 6: TextLink { text: "Skip demo"; font-size: 13px; clicked => { S.skip-tour(); } }
+            if S.tour-index < S.tour-count - 1: TextLink { light: true; text: "Skip demo"; font-size: 13px; clicked => { S.skip-tour(); } }
         }
     }
     // steps

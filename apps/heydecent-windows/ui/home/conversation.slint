@@ -1,0 +1,585 @@
+// The conversation window (macOS ChatView.swift, AgentWorkViews.swift): the main session (everything you and
+// HeyDecent have said) or an agent's work session (its tool calls and report), with a box to type in.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons, Glyph } from "../icons.slint";
+import { NotchPill } from "../kit/buttons.slint";
+import { BrandLogo } from "../kit/art.slint";
+import { ThinkingDots } from "../kit/controls.slint";
+import { StepRing, NotchLabel, Accent } from "../kit/notchstyle.slint";
+import { S, Modal, Voice } from "../state.slint";
+import { St, ChatLine, SessionRow } from "../settings/state.slint";
+import { MemoryMeter } from "../settings/common.slint";
+import { SidebarRow } from "../settings/settings.slint";
+
+export global RunStatus {
+    // 0 idle, 1 running, 2 done, 3 failed, 4 stopped
+    public pure function glyph(status: int) -> Glyph {
+        return status == 1 ? Icons.magnifier : status == 2 ? Icons.checkmark : status == 3 ? Icons.exclamation-fill
+            : status == 4 ? Icons.stop-fill : Icons.circle;
+    }
+    public pure function color(status: int) -> color {
+        return status == 1 ? Accent.teal : status == 2 ? Accent.mint : status == 3 ? Accent.peach : #ffffff80;
+    }
+}
+
+// A spinning arc while running, a mark when it's over, and a dot when there's something new.
+component RunStatusIcon {
+    in property <int> status;
+    in property <bool> unread;
+    width: 18px;
+    height: 18px;
+    private property <float> turn: root.status == 1 ? Math.mod(animation-tick() / 1s, 1) : 0;
+    if root.status == 1: Path {
+        width: 13px;
+        height: 13px;
+        x: 2.5px;
+        y: 2.5px;
+        viewbox-width: 13;
+        viewbox-height: 13;
+        commands: "M 6.5 1 A 5.5 5.5 0 1 1 1.27 4.8";
+        fill: transparent;
+        stroke: Accent.teal;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        transform-rotation: root.turn * 360deg;
+    }
+    if root.status != 1: Rectangle {
+        border-radius: 9px;
+        background: RunStatus.color(root.status).with-alpha(0.16);
+        Icon { glyph: RunStatus.glyph(root.status); size: 9px; color: RunStatus.color(root.status); stroke-width: 3.2px; }
+    }
+    if root.unread && root.status != 1: Rectangle {
+        x: parent.width - 5px;
+        y: -2px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Accent.blue;
+    }
+}
+
+component SessionItem {
+    in property <SessionRow> session;
+    in property <bool> selected;
+    height: 44px;
+    accessible-role: tab;
+    accessible-label: root.session.title;
+    accessible-action-default => { St.open-session(root.session.id); }
+    Rectangle { border-radius: 11px; background: root.selected ? #ffffff1a : touch.has-hover ? #ffffff0d : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { St.open-session(root.session.id); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 10px;
+        RunStatusIcon { y: (parent.height - self.height) / 2; status: root.session.status; unread: root.session.unread; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            Text { text: root.session.title; font-size: 13px; font-weight: root.selected ? 600 : 500; color: root.selected ? white : #ffffffbf; overflow: elide; }
+            Text { text: root.session.subtitle; font-size: 11px; color: #ffffff66; overflow: elide; }
+        }
+        Rectangle {
+            opacity: touch.has-hover || trash.has-hover ? 1 : 0;
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: trash.has-hover ? #ffffff14 : transparent;
+            accessible-role: button;
+            accessible-label: "Delete";
+            Icon { glyph: Icons.trash; size: 12px; color: #ffffff8c; stroke-width: 2px; }
+            trash := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    St.open-session(root.session.id);
+                    if root.session.status == 1 { S.modal = Modal.confirm-delete-session; } else { St.delete-session(); }
+                }
+            }
+        }
+    }
+}
+
+// Sessions on the left of the conversation window: the main session, then agent work.
+export component ChatSidebar {
+    width: 200px;
+    VerticalLayout {
+        HorizontalLayout {
+            height: 26px + 26px + 18px;
+            padding-left: 26px;
+            padding-top: 26px;
+            padding-bottom: 18px;
+            spacing: 10px;
+            alignment: start;
+            BrandLogo { y: (parent.height - self.height) / 2; size: 20px; }
+            Text { text: Brand.name; font-size: 17px; font-weight: 600; color: white; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 2px;
+            SidebarRow { title: "Main session"; icon: Icons.text-bubble-fill; accent: Accent.blue; selected: St.chat-route == 0; clicked => { St.open-chat(); } }
+            HorizontalLayout { padding-left: 12px; padding-top: 18px; padding-bottom: 6px; NotchLabel { label: "Agent work"; } }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                width: parent.width;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 2px;
+                alignment: start;
+                for s in St.sessions: SessionItem { session: s; selected: St.chat-route == 1 && St.session-id == s.id; }
+                if St.sessions.length == 0: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 8px;
+                    Text { text: "Research agents you start show up here."; font-size: 11.5px; color: #ffffff66; wrap: word-wrap; }
+                }
+                SidebarRow { title: "New agent task"; icon: Icons.plus; accent: Accent.teal; clicked => { S.modal = Modal.new-agent-task; } }
+            }
+        }
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 8px;
+            padding-bottom: 14px;
+            SidebarRow { title: "Settings"; icon: Icons.gear-fill; accent: Accent.lavender; clicked => { S.open-settings(-1); } }
+        }
+    }
+}
+
+// The round avatar in front of a reply.
+component ReplyMark {
+    in property <color> tint;
+    width: 22px;
+    height: 22px;
+    Rectangle { border-radius: 11px; background: root.tint.with-alpha(0.14); }
+    BrandLogo { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 14px; color: root.tint; }
+}
+
+component Caption inherits Text {
+    font-size: 10.5px;
+    color: #ffffff52;
+}
+
+// A tool call: wrench, tool name, one-line input; click to see what it returned.
+component ToolCallRow {
+    in property <ChatLine> line;
+    private property <bool> expanded;
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: Accent.teal.with-alpha(0.12);
+                Icon { glyph: Icons.wrench; size: 11px; color: Accent.teal; stroke-width: 2.2px; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            Rectangle {
+                height: 22px;
+                HorizontalLayout {
+                    spacing: 7px;
+                    Text { text: root.line.tool-name; font-size: 12px; font-weight: 600; color: #ffffffc7; vertical-alignment: center; horizontal-stretch: 0; overflow: elide; }
+                    Text { text: root.line.text; font-size: 12px; color: #ffffff73; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    if root.line.tool-pending: VerticalLayout { alignment: center; ThinkingDots { color: white; dot: 3.5px; } }
+                    if !root.line.tool-pending && root.line.tool-failed: Icon { y: (parent.height - self.height) / 2; glyph: Icons.exclamation-fill; size: 12px; color: Accent.peach; }
+                    if !root.line.tool-pending && !root.line.tool-failed: Icon {
+                        y: (parent.height - self.height) / 2;
+                        glyph: root.expanded ? Icons.chevron-up : Icons.chevron-down; size: 9px; color: #ffffff59; stroke-width: 3px;
+                    }
+                }
+                TouchArea { enabled: !root.line.tool-pending; mouse-cursor: pointer; clicked => { root.expanded = !root.expanded; } }
+            }
+            if root.expanded && !root.line.tool-pending: Rectangle {
+                border-radius: 10px;
+                background: #ffffff0d;
+                height: detail.preferred-height + 20px;
+                detail := Text {
+                    x: 10px;
+                    y: 10px;
+                    width: parent.width - 20px;
+                    text: root.line.tool-detail;
+                    font-size: 11px;
+                    font-family: Theme.mono;
+                    color: #ffffff.with-alpha(root.line.tool-failed ? 0.7 : 0.6);
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// One line of the conversation.
+component ChatRowView inherits VerticalLayout {
+    in property <ChatLine> line;
+    in property <bool> agent;
+    private property <color> tint: root.agent ? Accent.teal : Accent.blue;
+    // user: a bubble on the right
+    if root.line.role == 0: VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            padding-left: 80px;
+            alignment: end;
+            Rectangle {
+                border-radius: 16px;
+                background: #ffffff1a;
+                HorizontalLayout {
+                    padding-left: 13px;
+                    padding-right: 13px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    Text { text: root.line.text; font-size: 13.5px; color: white; wrap: word-wrap; }
+                }
+            }
+        }
+        if root.line.caption != "": Caption { text: root.line.caption; horizontal-alignment: right; }
+    }
+    // assistant: the mark, then the text
+    if root.line.role == 1: HorizontalLayout {
+        spacing: 10px;
+        padding-right: 60px;
+        VerticalLayout { alignment: start; ReplyMark { tint: root.tint; } }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text { text: root.line.text; font-size: 13.5px; color: #ffffffe6; wrap: word-wrap; }
+            if root.line.caption != "": Caption { text: root.line.caption; }
+        }
+    }
+    if root.line.role == 2: ToolCallRow { line: root.line; }
+    if root.line.role == 3: HorizontalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        Text {
+            text: root.line.text.to-uppercase();
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 1.2px;
+            color: #ffffff66;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    // an agent's Markdown report, block by block
+    if root.line.role >= 4: HorizontalLayout {
+        spacing: 10px;
+        padding-right: 20px;
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 22px;
+                height: root.line.first ? 22px : 0;
+                if root.line.first: ReplyMark { tint: root.tint; }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            horizontal-stretch: 1;
+            if root.line.role == 4: Text {
+                text: root.line.text;
+                font-size: root.line.level <= 1 ? 17px : root.line.level == 2 ? 15px : 13.5px;
+                font-weight: 600;
+                color: white;
+                wrap: word-wrap;
+            }
+            if root.line.role == 5: HorizontalLayout {
+                padding-left: root.line.level * 14px;
+                spacing: 7px;
+                Text { text: root.line.marker; font-size: 13px; font-weight: 600; color: #ffffff73; horizontal-stretch: 0; }
+                Text { text: root.line.text; font-size: 13.5px; color: #ffffffe0; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+            if root.line.role == 6: Text { text: root.line.text; font-size: 13.5px; color: #ffffffe6; wrap: word-wrap; }
+            if root.line.role == 7: Rectangle {
+                border-radius: 10px;
+                background: #ffffff0f;
+                height: code.preferred-height + 20px;
+                code := Text {
+                    x: 10px;
+                    y: 10px;
+                    width: parent.width - 20px;
+                    text: root.line.text;
+                    font-size: 11.5px;
+                    font-family: Theme.mono;
+                    color: #ffffffbf;
+                    wrap: word-wrap;
+                }
+            }
+            if root.line.role == 8: Rectangle { height: 9px; Rectangle { height: 1px; background: #ffffff1a; } }
+            if root.line.caption != "": Caption { text: root.line.caption; }
+        }
+    }
+}
+
+// The "⋯" button and its menu.
+component MoreMenu {
+    in property <[string]> items;
+    in property <[bool]> enabled;
+    in property <[bool]> destructive;
+    callback picked(int);
+    width: 30px;
+    height: 30px;
+    accessible-role: button;
+    accessible-label: "More";
+    Rectangle { border-radius: 15px; background: touch.has-hover ? #ffffff1c : #ffffff14; }
+    Icon { glyph: Icons.ellipsis; size: 16px; color: #ffffff99; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+    menu := PopupWindow {
+        x: root.width - 190px;
+        y: root.height + 4px;
+        width: 190px;
+        height: root.items.length * 26px + 10px;
+        Rectangle {
+            border-radius: 8px;
+            background: #2B2B2Ef5;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 12px;
+        }
+        VerticalLayout {
+            padding: 5px;
+            for item[i] in root.items: cell := Rectangle {
+                height: 26px;
+                property <bool> on: root.enabled.length <= i || root.enabled[i];
+                Rectangle { border-radius: 5px; background: row.has-hover && cell.on ? #4F86F7 : transparent; }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    Text {
+                        text: item;
+                        font-size: 13px;
+                        color: !cell.on ? #ffffff59 : root.destructive.length > i && root.destructive[i] && !row.has-hover ? Theme.destructive : Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+                }
+                row := TouchArea { enabled: cell.on; clicked => { root.picked(i); } }
+            }
+        }
+    }
+}
+
+export component ChatView {
+    width: 100%;
+    height: 100%;
+    private property <bool> agent: St.chat-route == 1;
+    private property <bool> show-earlier;
+    // keep the newest line in view
+    private property <length> content: lines.preferred-height;
+    changed content => { flick.content-y = Math.min(0px, flick.height - flick.content-height); }
+    private property <string> streaming: St.chat-streaming;
+    changed streaming => { flick.content-y = Math.min(0px, flick.height - flick.content-height); }
+
+    VerticalLayout {
+        // header: same side margins as the messages, so the ⋯ button lines up with their right edge
+        HorizontalLayout {
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-top: 56px;
+            padding-bottom: 12px;
+            spacing: 16px;
+            if !root.agent: StepRing { y: (parent.height - self.height) / 2; symbol: Icons.text-bubble-fill; accent: Accent.blue; size: 46px; }
+            if root.agent: StepRing {
+                y: (parent.height - self.height) / 2;
+                symbol: RunStatus.glyph(St.session-state); accent: RunStatus.color(St.session-state);
+                progress: St.session-running ? 0.7 : 1; size: 46px;
+            }
+            VerticalLayout {
+                spacing: 3px;
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0;
+                NotchLabel { label: root.agent ? "Agent work" : "Main session"; }
+                Text { text: root.agent ? St.session-title : "Conversation"; font-size: 22px; font-weight: 600; color: white; overflow: elide; }
+                Text {
+                    text: root.agent ? St.session-status : "Everything you've talked about. It remembers across restarts.";
+                    font-size: 13px; color: #ffffff94; overflow: elide;
+                }
+            }
+            if !root.agent: VerticalLayout { alignment: center; MemoryMeter { text: St.memory-meter; fraction: St.memory-fraction; } }
+            if root.agent && St.session-running: VerticalLayout { alignment: center; NotchPill { text: "Stop"; clicked => { St.stop-session(); } } }
+            if !root.agent: VerticalLayout {
+                alignment: center;
+                MoreMenu {
+                    items: ["Compact now", "Memory settings…", "Clear history…"];
+                    enabled: [St.can-compact && !St.compacting, true, St.has-history];
+                    destructive: [false, false, true];
+                    picked(i) => {
+                        if i == 0 { St.compact-now(); }
+                        else if i == 1 { S.open-settings(9); }
+                        else { S.modal = Modal.confirm-clear-history; }
+                    }
+                }
+            }
+            if root.agent: VerticalLayout {
+                alignment: center;
+                MoreMenu {
+                    items: ["Copy report", "Delete…"];
+                    enabled: [St.session-has-report, !St.session-deleted];
+                    destructive: [false, true];
+                    picked(i) => {
+                        if i == 0 { St.copy-report(); }
+                        else if St.session-running { S.modal = Modal.confirm-delete-session; }
+                        else { St.delete-session(); }
+                    }
+                }
+            }
+        }
+
+        flick := Flickable {
+            vertical-stretch: 1;
+            content-height: lines.preferred-height;
+            lines := VerticalLayout {
+                width: flick.width;
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 14px;
+                alignment: start;
+                if root.agent && St.session-deleted: Text { text: "This agent task was deleted."; font-size: 13px; color: #ffffff80; }
+                if !root.agent && St.chat.length == 0 && St.chat-streaming == "": VerticalLayout {
+                    padding-top: 30px;
+                    spacing: 6px;
+                    Text { text: "Nothing here yet."; font-size: 15px; font-weight: 600; color: white; }
+                    Text {
+                        text: "Hold " + S.keys-talk[0] + " + " + S.keys-talk[1] + " and talk, double-tap " + S.keys-text[0] + ", or type below. Everything you say shows up here, and " + Brand.name + " remembers it.";
+                        font-size: 12.5px; color: #ffffff8c; wrap: word-wrap;
+                    }
+                }
+                // earlier messages, folded into the memory summary
+                if !root.agent && St.chat-earlier != "": Rectangle {
+                    border-radius: 16px;
+                    background: #ffffff0d;
+                    height: earlier.preferred-height;
+                    earlier := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Rectangle {
+                            height: 18px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Icon { y: (parent.height - self.height) / 2; glyph: Icons.archive-fill; size: 12px; color: Accent.peach; }
+                                Text { text: St.chat-earlier; font-size: 12px; font-weight: 600; color: #ffffffb3; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: root.show-earlier ? "Hide" : "Show"; font-size: 12px; font-weight: 600; color: #ffffff80; vertical-alignment: center; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.show-earlier = !root.show-earlier; } }
+                        }
+                        if root.show-earlier && St.chat-summary != "": Rectangle {
+                            border-radius: 12px;
+                            background: #00000059;
+                            height: summary.preferred-height + 24px;
+                            summary := Text { x: 12px; y: 12px; width: parent.width - 24px; text: St.chat-summary; font-size: 12px; color: #ffffff9e; wrap: word-wrap; }
+                        }
+                        if root.show-earlier: VerticalLayout {
+                            spacing: 14px;
+                            opacity: 0.55;
+                            for l in St.chat-folded: ChatRowView { line: l; }
+                        }
+                    }
+                }
+                for l in St.chat: ChatRowView { line: l; agent: root.agent; }
+                if !root.agent && St.chat-streaming != "": ChatRowView { line: { role: 1, text: St.chat-streaming + " ▍" }; }
+                if !root.agent && St.chat-streaming == "" && St.chat-thinking: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    ReplyMark { tint: Accent.blue; }
+                    VerticalLayout { alignment: center; ThinkingDots { color: white; dot: 5px; } }
+                }
+                if root.agent && St.session-running: HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    ReplyMark { tint: Accent.teal; }
+                    VerticalLayout { alignment: center; ThinkingDots { color: white; dot: 5px; } }
+                    Text { text: "Working"; font-size: 12px; font-weight: 600; color: #ffffff73; vertical-alignment: center; }
+                }
+            }
+        }
+
+        // the box to type in
+        if !(root.agent && St.session-deleted): HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 8px;
+            padding-bottom: 20px;
+            composer := Rectangle {
+                border-radius: 20px;
+                background: #ffffff12;
+                height: Math.max(44px, Math.min(5 * 18px, box.preferred-height) + 26px);
+                property <bool> can-send: !S.blank(St.chat-draft) && !St.session-running;
+                function send() { if self.can-send { St.send-message(St.chat-draft); } }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 7px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 10px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        if St.chat-draft == "": Text {
+                            x: 0;
+                            text: !root.agent ? "Message " + Brand.name + "…" : St.session-running ? "Working… you can follow up when it's done" : "Ask a follow-up…";
+                            font-size: 14px;
+                            color: #ffffff66;
+                            vertical-alignment: center;
+                        }
+                        box := TextInput {
+                            text <=> St.chat-draft;
+                            font-size: 14px;
+                            color: white;
+                            single-line: false;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            selection-background-color: #4F86F780;
+                            init => { self.focus(); }
+                            key-pressed(e) => {
+                                // Return sends; Shift+Return adds a line
+                                if e.text == Key.Return && !e.modifiers.shift {
+                                    composer.send();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                    }
+                    if !root.agent: Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        accessible-role: button;
+                        accessible-label: S.voice-replies ? "Replies are spoken. Click to read only." : "Replies are silent. Click to hear them.";
+                        Icon {
+                            glyph: S.voice-replies ? Icons.speaker-wave-fill : Icons.speaker-slash-fill;
+                            size: 15px;
+                            color: #ffffff.with-alpha(S.voice-replies ? 0.75 : 0.4);
+                            stroke-width: 1.8px;
+                        }
+                        TouchArea { mouse-cursor: pointer; clicked => { S.voice-replies = !S.voice-replies; S.setting-changed("voice-replies"); } }
+                    }
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 15px;
+                        background: composer.can-send ? white : #ffffff1a;
+                        accessible-role: button;
+                        accessible-label: "Send";
+                        Icon { glyph: Icons.arrow-up-bold; size: 14px; color: composer.can-send ? #111114 : #ffffff59; stroke-width: 2.6px; }
+                        TouchArea { mouse-cursor: composer.can-send ? pointer : default; clicked => { composer.send(); } }
+                    }
+                }
+            }
+        }
+    }
+}

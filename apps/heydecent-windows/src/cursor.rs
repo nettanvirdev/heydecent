@@ -1,7 +1,9 @@
-//! The floating companion cursor, its speech bubble, the freehand ink trail and drawn annotations
-//! (06-cursor-overlay-and-drawing.md; macOS App/CursorModel.swift + Overlay/CursorOverlayView.swift).
-//! Coordinates are the screen window's own, in DIPs, top-left origin.
+//! The floating companion cursor, the freehand ink trail and the marks it draws (macOS App/CursorModel.swift +
+//! Overlay/CursorOverlayView.swift). Coordinates are the screen window's own, in DIPs, top-left origin.
+//! Time-driven: `update` runs every frame and advances the draw queue, the flights and the fades.
 
+use crate::marks::{self, Mark, P, Rect};
+use crate::motion::ease_in_out;
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,37 +20,79 @@ struct Ink {
     t: f64,
 }
 
+/// One drawn mark with its label pill; `number` shows when an answer draws several.
 #[derive(Clone, Debug)]
-pub struct Annotation {
-    pub cx: f64,
-    pub cy: f64,
-    pub rx: f64,
-    pub ry: f64,
+pub struct Drawn {
+    pub id: u64,
+    pub mark: Mark,
     pub label: String,
+    pub number: u32,
+    /// Overrides the cursor color for this mark (0xRRGGBB).
+    pub color: Option<u32>,
+    /// Where the label pill sits, chosen to stay clear of other marks. None for notes.
+    pub label_center: Option<P>,
+    /// When the pen starts.
+    start: f64,
     pub progress: f64,
-    pub flip: bool,
-    pub start: f64, // when the pen starts (0.45 s after the flight begins)
+}
+
+impl Drawn {
+    pub fn is_step(&self) -> bool {
+        self.mark.is_step()
+    }
+
+    pub fn label_rect(&self) -> Option<Rect> {
+        let c = self.label_center?;
+        (!self.label.is_empty() || self.is_step()).then(|| marks::label_rect(c, &self.label, self.is_step()))
+    }
+}
+
+struct Pending {
+    at: f64,
+    mark: Mark,
+    label: String,
+    color: Option<u32>,
+    hold: bool,
 }
 
 pub struct Cursor {
     pub x: f64,
     pub y: f64,
     pub mode: Mode,
-    pub flight: Option<(f64, f64)>,
-    pub annotation: Option<Annotation>,
-    pub annotation_visible: bool,
+    pub flight: Option<P>,
+    /// After drawing, the cursor glides back to the pointer a little slower than it normally follows.
+    returning: bool,
     ink: Vec<Ink>,
+    /// The whole stroke drawn while talking (the ink fades, this doesn't), for finding a loop in it.
+    stroke: Vec<P>,
     recording: bool,
     stroke_length: f64,
-    anchor: Option<(f64, f64)>,
-    last_mouse: (f64, f64),
     last_update: f64,
     pub say_generation: u64,
-    pub annotation_generation: u64,
+    /// Marks on screen for the current answer, in the order they were drawn.
+    pub annotations: Vec<Drawn>,
+    pending: Vec<Pending>,
+    queue_free_at: f64,
+    next_id: u64,
+    drawn_at: f64,
+    /// Flies back to the pointer at this time, unless another mark came since.
+    return_at: Option<(f64, u64)>,
+    /// Clears the marks at this time (safety net, or the answer is done), unless they changed since.
+    clear_at: Option<(f64, u64)>,
+    generation: u64,
+    /// Fading out since; the marks go once the fade is over.
+    pub cleared_at: Option<f64>,
+    /// Where it just clicked, and when.
+    pub pulse: Option<(P, f64)>,
+    /// The marks changed this frame (drawn, moved, progressed).
+    pub marks_dirty: bool,
+    pub screen: P,
 }
 
-pub const FOLLOW: (f64, f64) = (26.0, 24.0);
+pub const FOLLOW: P = (26.0, 24.0);
 const INK_LIFE: f64 = 0.6;
+/// How long one mark takes: fly in, draw, linger.
+pub const DRAW_DURATION: f64 = 1.6;
 
 impl Cursor {
     pub fn new() -> Self {
@@ -57,42 +101,48 @@ impl Cursor {
             y: -100.0,
             mode: Mode::Pointer,
             flight: None,
-            annotation: None,
-            annotation_visible: false,
+            returning: false,
             ink: Vec::new(),
+            stroke: Vec::new(),
             recording: false,
             stroke_length: 0.0,
-            anchor: None,
-            last_mouse: (0.0, 0.0),
             last_update: 0.0,
             say_generation: 0,
-            annotation_generation: 0,
+            annotations: Vec::new(),
+            pending: Vec::new(),
+            queue_free_at: 0.0,
+            next_id: 0,
+            drawn_at: 0.0,
+            return_at: None,
+            clear_at: None,
+            generation: 0,
+            cleared_at: None,
+            pulse: None,
+            marks_dirty: false,
+            screen: (1920.0, 1080.0),
         }
     }
 
-    /// One frame: follow the pointer (or fly), record ink, expire old ink. Returns whether anything moved.
+    /// One frame: follow the pointer (or fly), record ink, run the draw queue. Returns whether the cursor or
+    /// its ink moved; `marks_dirty` says whether the marks did.
     pub fn update(&mut self, mx: f64, my: f64, now: f64) -> bool {
-        self.last_mouse = (mx, my);
         // the macOS easing factors are per 60 Hz frame; scale them to however long this frame was
         let frames = ((now - self.last_update) * 60.0).clamp(0.0, 6.0);
         self.last_update = now;
+        self.run_queue(now);
         let mut changed = false;
-        if let Some((ax, ay)) = self.anchor
-            && (mx - ax).hypot(my - ay) > 30.0
-        {
-            // the user moved on: drop the drawing and let the cursor fly back
-            self.clear_annotation();
-            changed = true;
-        }
         let target = self.flight.unwrap_or((mx + FOLLOW.0, my + FOLLOW.1));
         if self.x < -50.0 {
-            self.x = target.0;
-            self.y = target.1;
+            (self.x, self.y) = target;
             changed = true;
         } else {
-            let per_frame: f64 = if self.flight.is_some() { 0.12 } else { 0.22 };
+            let per_frame: f64 = if self.flight.is_some() { 0.12 } else if self.returning { 0.09 } else { 0.22 };
             let k = 1.0 - (1.0 - per_frame).powf(frames);
             let (dx, dy) = (target.0 - self.x, target.1 - self.y);
+            if self.returning && dx.hypot(dy) < 3.0 {
+                self.returning = false;
+            }
+            // skip the write (and the redraw it triggers) once the cursor has caught up
             if dx.abs() > 0.05 || dy.abs() > 0.05 {
                 self.x += dx * k;
                 self.y += dy * k;
@@ -105,10 +155,14 @@ impl Cursor {
                     let d = (mx - last.x).hypot(my - last.y);
                     if d > 2.0 {
                         self.ink.push(Ink { x: mx, y: my, t: now });
+                        self.stroke.push((mx, my));
                         self.stroke_length += d;
                     }
                 }
-                None => self.ink.push(Ink { x: mx, y: my, t: now }),
+                None => {
+                    self.ink.push(Ink { x: mx, y: my, t: now });
+                    self.stroke.push((mx, my));
+                }
             }
         }
         if self.ink.first().is_some_and(|p| now - p.t > INK_LIFE) {
@@ -117,8 +171,49 @@ impl Cursor {
         changed || !self.ink.is_empty()
     }
 
+    fn run_queue(&mut self, now: f64) {
+        while let Some(i) = self.pending.iter().position(|p| p.at <= now) {
+            let p = self.pending.remove(i);
+            self.perform(p, now);
+        }
+        if let Some((at, generation)) = self.return_at
+            && now >= at
+        {
+            self.return_at = None;
+            if generation == self.generation && self.flight.is_some() {
+                self.flight = None;
+                self.returning = true;
+            }
+        }
+        if let Some((at, generation)) = self.clear_at
+            && now >= at
+        {
+            self.clear_at = None;
+            if generation == self.generation {
+                self.clear_annotation(now);
+            }
+        }
+        if let Some(at) = self.cleared_at
+            && now - at > 0.35
+        {
+            self.cleared_at = None;
+            self.annotations.clear();
+            self.marks_dirty = true;
+        }
+        for a in &mut self.annotations {
+            if a.progress < 1.0 && now >= a.start {
+                a.progress = ease_in_out(((now - a.start) / 0.8).clamp(0.0, 1.0));
+                self.marks_dirty = true;
+            }
+        }
+        if self.pulse.is_some_and(|(_, t)| now - t > 0.7) {
+            self.pulse = None;
+        }
+    }
+
     pub fn begin_stroke(&mut self) {
         self.ink.clear();
+        self.stroke.clear();
         self.stroke_length = 0.0;
         self.recording = true;
     }
@@ -129,31 +224,131 @@ impl Cursor {
         self.stroke_length
     }
 
+    pub fn stroke(&self) -> &[P] {
+        &self.stroke
+    }
+
     pub fn has_ink(&self) -> bool {
         !self.ink.is_empty()
     }
 
-    /// Starts drawing around `(cx, cy)`; the caller animates `progress` and arms the anchor.
-    pub fn draw(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, label: &str, screen_w: f64, now: f64) {
-        let flip = cx + rx + 110.0 > screen_w;
-        self.flight = Some((if flip { cx - rx - 40.0 } else { cx + rx + 18.0 }, cy + 6.0));
-        self.anchor = None;
-        self.annotation_generation += 1;
-        self.annotation = Some(Annotation { cx, cy, rx, ry, label: label.into(), progress: 0.0, flip, start: now + 0.45 });
-        self.annotation_visible = true;
+    // ── drawing ────────────────────────────────────────────────────────────
+
+    /// Several marks in a row: numbered.
+    pub fn shows_numbers(&self) -> bool {
+        self.annotations.iter().filter(|a| a.is_step()).count() > 1
     }
 
-    /// Once drawn, the next real mouse movement dismisses it.
-    pub fn arm_anchor(&mut self) {
-        if self.annotation.is_some() {
-            self.anchor = Some(self.last_mouse);
+    /// Flies over, draws the mark, then glides back to the pointer. Marks stay while the pointer moves (the
+    /// overlay is click-through): until `release` when `hold` (a spoken answer), otherwise a few seconds.
+    /// Several marks are drawn one after another.
+    pub fn draw(&mut self, mark: Mark, label: &str, color: Option<u32>, hold: bool, now: f64) {
+        let wait = (self.queue_free_at - now).max(0.0);
+        self.queue_free_at = now + wait + DRAW_DURATION;
+        self.pending.push(Pending { at: now + wait, mark, label: label.into(), color, hold });
+    }
+
+    /// Draws at once, skipping the queue (QA: every mark in one still).
+    pub fn draw_now(&mut self, mark: Mark, label: &str, color: Option<u32>, now: f64) {
+        self.perform(Pending { at: now, mark, label: label.into(), color, hold: true }, now);
+    }
+
+    fn perform(&mut self, p: Pending, now: f64) {
+        if self.cleared_at.take().is_some() {
+            self.annotations.clear();
+        }
+        self.generation += 1;
+        self.next_id += 1;
+        let screen = self.screen;
+        // what's already on screen (a spotlight is a backdrop, not something to avoid)
+        let occupied = |list: &[Drawn], skip: Option<u64>| -> Vec<Rect> {
+            let earlier: Vec<&Drawn> = list.iter().filter(|a| !matches!(a.mark, Mark::Spotlight(_)) && Some(a.id) != skip).collect();
+            earlier.iter().map(|a| a.mark.bounds()).chain(earlier.iter().filter_map(|a| a.label_rect())).collect()
+        };
+        let taken = occupied(&self.annotations, None);
+        let mut mark = p.mark;
+        // crowded: rather than piling a loop onto an earlier mark, point at it with an arrow
+        let piles = self.annotations.iter().any(|a| !matches!(a.mark, Mark::Spotlight(_)) && marks::overlap(&a.mark.bounds(), &mark.bounds()) > 0.25);
+        if mark.encloses_area() && piles {
+            mark = marks::pointer(&mark, &p.label, true, &taken, screen);
+        }
+        let step = mark.is_step();
+        let number = if step { self.annotations.iter().filter(|a| a.is_step()).count() as u32 + 1 } else { 0 };
+        let label_center = (!matches!(mark, Mark::Note(_))).then(|| marks::label_center(&mark, &p.label, step, &taken, screen));
+        let id = self.next_id;
+        let bounds = mark.bounds();
+        self.flight = Some(mark.perch(screen.0));
+        self.annotations.push(Drawn { id, mark, label: p.label, number, color: p.color, label_center, start: now + 0.4, progress: 0.0 });
+        // earlier labels the new mark lands on step aside
+        let new_label = self.annotations.last().and_then(Drawn::label_rect);
+        for i in 0..self.annotations.len() - 1 {
+            let Some(r) = self.annotations[i].label_rect() else { continue };
+            if !(r.intersects(&bounds) || new_label.is_some_and(|n| r.intersects(&n))) {
+                continue;
+            }
+            let avoid = occupied(&self.annotations, Some(self.annotations[i].id));
+            let a = &self.annotations[i];
+            let moved = marks::label_center(&a.mark, &a.label, a.is_step(), &avoid, screen);
+            self.annotations[i].label_center = Some(moved);
+        }
+        self.returning = false;
+        self.drawn_at = now;
+        self.marks_dirty = true;
+        // drawn: linger a beat, then head back to the pointer unless another mark is coming
+        self.return_at = Some((now + DRAW_DURATION, self.generation));
+        // safety net: never leave a drawing up forever
+        self.clear_at = Some((now + if p.hold { 45.0 } else { 5.0 }, self.generation));
+    }
+
+    /// The answer is done: fade the drawing after `hold`, but never before it's been up a moment.
+    pub fn release(&mut self, hold: f64, now: f64) {
+        if self.annotations.is_empty() && self.queue_free_at <= now {
+            return;
+        }
+        // wait for queued marks to finish, and let the last one be seen
+        let last_drawn = self.drawn_at.max(self.queue_free_at - DRAW_DURATION);
+        let at = now + hold.max(last_drawn + 3.0 - now);
+        // a mark still queued bumps the generation when it's drawn: wait for it
+        let generation = self.generation + self.pending.len() as u64;
+        self.clear_at = Some((at, generation));
+    }
+
+    pub fn clear_annotation(&mut self, now: f64) {
+        if self.flight.is_some() {
+            self.returning = true;
+        }
+        self.flight = None;
+        self.generation += 1;
+        self.pending.clear();
+        self.queue_free_at = 0.0;
+        self.return_at = None;
+        self.clear_at = None;
+        if !self.annotations.is_empty() && self.cleared_at.is_none() {
+            self.cleared_at = Some(now);
+            self.marks_dirty = true;
         }
     }
 
-    pub fn clear_annotation(&mut self) {
-        self.flight = None;
-        self.anchor = None;
-        self.annotation_visible = false;
+    // ── acting (clicking and typing for the user) ──────────────────────────
+
+    /// Flies over to where it's about to act.
+    pub fn act(&mut self, at: P) {
+        self.mode = Mode::Pointer;
+        self.returning = false;
+        self.flight = Some((at.0 + 6.0, at.1 + 8.0));
+    }
+
+    /// A ring that grows and fades where it just clicked.
+    pub fn click_pulse(&mut self, at: P, now: f64) {
+        self.pulse = Some((at, now));
+    }
+
+    /// Done acting: back to following the pointer (unless it's off drawing).
+    pub fn end_acting(&mut self, now: f64) {
+        if self.flight.is_some() && self.queue_free_at <= now {
+            self.flight = None;
+            self.returning = true;
+        }
     }
 
     // ── geometry for the UI ────────────────────────────────────────────────
@@ -167,56 +362,10 @@ impl Cursor {
         [ribbon(&samples, 6.0), ribbon(&samples, 4.5), ribbon(&samples, 1.7)]
     }
 
-    /// The wobbly loop, trimmed to the annotation's progress.
-    pub fn circle_path(&self) -> String {
-        let Some(a) = &self.annotation else { return String::new() };
-        let (w, h) = (a.rx * 2.0 + 16.0, a.ry * 2.0 + 16.0);
-        let pts: Vec<(f64, f64)> = (0..=90)
-            .map(|i| {
-                let t = f64::from(i) / 90.0;
-                let angle = -std::f64::consts::PI * 0.85 + t * 2.12 * std::f64::consts::PI;
-                let wobble = 1.0 + 0.045 * (t * 11.0).sin() + 0.03 * t;
-                (a.cx + angle.cos() * w / 2.0 * wobble, a.cy + angle.sin() * h / 2.0 * wobble)
-            })
-            .collect();
-        trimmed(&[pts], a.progress)
-    }
-
-    /// The arrow toward the target, trimmed to `progress × 1.6 − 0.6`.
-    pub fn arrow_path(&self) -> String {
-        let Some(a) = &self.annotation else { return String::new() };
-        let p = (a.progress * 1.6 - 0.6).max(0.0);
-        if p <= 0.0 {
-            return String::new();
-        }
-        let (bw, bh) = (70.0, 34.0);
-        let bx = if a.flip { a.cx - a.rx - 48.0 } else { a.cx + a.rx + 48.0 };
-        let by = a.cy - a.ry - 6.0;
-        let (min_x, min_y) = (bx - bw / 2.0, by - bh / 2.0);
-        // in the box: a quad from top-right to bottom-left plus a two-line head, mirrored when flipped
-        let m = |x: f64, y: f64| if a.flip { (bx - (x - bx), y) } else { (x, y) };
-        let (sx, sy) = (min_x + bw, min_y);
-        let (ex, ey) = (min_x, min_y + bh);
-        let (qx, qy) = (min_x + bw / 2.0 + bw * 0.15, min_y + bh / 2.0 + bh * 0.25);
-        let curve: Vec<(f64, f64)> = (0..=30)
-            .map(|i| {
-                let t = f64::from(i) / 30.0;
-                let u = 1.0 - t;
-                m(u * u * sx + 2.0 * u * t * qx + t * t * ex, u * u * sy + 2.0 * u * t * qy + t * t * ey)
-            })
-            .collect();
-        let head = vec![m(ex + 13.0, ey - 1.0), m(ex, ey), m(ex + 3.0, ey - 13.0)];
-        trimmed(&[curve, head], p)
-    }
-
-    /// Where the label pill's centre goes (kept on screen).
-    pub fn label_center(&self, screen_w: f64) -> (f64, f64) {
-        let Some(a) = &self.annotation else { return (0.0, 0.0) };
-        #[allow(clippy::cast_precision_loss)] // a short label
-        let half = a.label.chars().count() as f64 * 4.2 + 14.0;
-        let x = a.cx.clamp(half + 8.0, (screen_w - half - 8.0).max(half + 8.0));
-        let y = (a.cy - a.ry - 30.0).max(22.0);
-        (x, y)
+    /// What the bubble must stay clear of: the marks (not spotlights) and their labels.
+    pub fn occupied(&self) -> Vec<Rect> {
+        let drawn: Vec<&Drawn> = self.annotations.iter().filter(|a| !matches!(a.mark, Mark::Spotlight(_))).collect();
+        drawn.iter().map(|a| a.mark.bounds()).chain(drawn.iter().filter_map(|a| a.label_rect())).collect()
     }
 }
 
@@ -278,37 +427,6 @@ fn ribbon(s: &[(f64, f64, f64)], half: f64) -> String {
     d
 }
 
-/// Polylines as path commands, trimmed to `progress` (0..1) of their total length.
-fn trimmed(lines: &[Vec<(f64, f64)>], progress: f64) -> String {
-    let lengths: Vec<f64> = lines
-        .iter()
-        .map(|l| l.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum())
-        .collect();
-    let total: f64 = lengths.iter().sum();
-    let mut budget = total * progress.clamp(0.0, 1.0);
-    let mut d = String::new();
-    for line in lines {
-        if budget <= 0.0 || line.is_empty() {
-            break;
-        }
-        let _ = write!(d, "M{:.1} {:.1}", line[0].0, line[0].1);
-        for w in line.windows(2) {
-            let seg = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
-            if seg <= budget {
-                let _ = write!(d, " L{:.1} {:.1}", w[1].0, w[1].1);
-                budget -= seg;
-            } else {
-                let f = budget / seg;
-                let _ = write!(d, " L{:.1} {:.1}", w[0].0 + (w[1].0 - w[0].0) * f, w[0].1 + (w[1].1 - w[0].1) * f);
-                budget = 0.0;
-                break;
-            }
-        }
-        d.push(' ');
-    }
-    d.trim_end().to_string()
-}
-
 /// The "circle anything" demo clip in the tour: a loop drawn over 1.6 s of a 4 s cycle, in a 320 × 194
 /// box. Returns the trimmed loop, the cursor's position, and the fade.
 pub fn clip_frame(time: f64) -> (String, f64, f64, f64) {
@@ -322,9 +440,9 @@ pub fn clip_frame(time: f64) -> (String, f64, f64, f64) {
         let wobble = 1.0 + 0.06 * (t * 9.0).sin();
         (ox + angle.cos() * w / 2.0 * wobble, oy + angle.sin() * h / 2.0 * wobble)
     };
-    let pts: Vec<(f64, f64)> = (0..=80).map(|i| point(f64::from(i) / 80.0)).collect();
+    let pts: Vec<P> = (0..=80).map(|i| point(f64::from(i) / 80.0)).collect();
     let (cx, cy) = point(progress);
-    (trimmed(&[pts], progress), cx, cy, fade)
+    (marks::trimmed(&[pts], progress), cx, cy, fade)
 }
 
 #[cfg(test)]
@@ -347,17 +465,36 @@ mod tests {
     }
 
     #[test]
-    fn annotation_flips_near_the_right_edge() {
+    fn marks_queue_number_and_clear() {
         let mut c = Cursor::new();
-        c.draw(1880.0, 100.0, 34.0, 60.0, "your buddies", 1920.0, 0.0);
-        assert!(c.annotation.as_ref().unwrap().flip);
-        let (x, _) = c.label_center(1920.0);
-        assert!(x + 12.0 * 4.2 + 14.0 <= 1920.0 - 8.0 + 0.001);
+        c.draw(Mark::Circle { c: (300.0, 300.0), r: (40.0, 30.0) }, "one", None, true, 0.0);
+        c.draw(Mark::Box(Rect::new(800.0, 500.0, 120.0, 60.0)), "two", None, true, 0.0);
+        c.update(0.0, 0.0, 0.01);
+        assert_eq!(c.annotations.len(), 1, "the second waits its turn");
+        assert!(c.flight.is_some());
+        c.update(0.0, 0.0, DRAW_DURATION + 0.01);
+        assert_eq!(c.annotations.len(), 2);
+        assert_eq!((c.annotations[0].number, c.annotations[1].number), (1, 2));
+        assert!(c.shows_numbers());
+        c.update(0.0, 0.0, DRAW_DURATION + 1.3);
+        assert!(c.annotations.iter().all(|a| a.progress == 1.0));
+        // the pointer moving doesn't dismiss them; the answer ending does, a moment later
+        c.update(900.0, 900.0, 4.0);
+        assert_eq!(c.annotations.len(), 2);
+        c.release(1.5, 4.0);
+        c.update(0.0, 0.0, 6.0);
+        assert!(c.cleared_at.is_some(), "fading after 3 s on screen");
+        c.update(0.0, 0.0, 6.5);
+        assert!(c.annotations.is_empty());
     }
 
     #[test]
-    fn trimming_stops_partway() {
-        let full = trimmed(&[vec![(0.0, 0.0), (10.0, 0.0)]], 0.5);
-        assert_eq!(full, "M0.0 0.0 L5.0 0.0");
+    fn a_crowded_loop_becomes_an_arrow() {
+        let mut c = Cursor::new();
+        c.draw(Mark::Circle { c: (500.0, 500.0), r: (60.0, 40.0) }, "a", None, true, 0.0);
+        c.draw(Mark::Circle { c: (510.0, 505.0), r: (50.0, 30.0) }, "b", None, true, 0.0);
+        c.update(0.0, 0.0, 0.0);
+        c.update(0.0, 0.0, DRAW_DURATION);
+        assert!(matches!(c.annotations[1].mark, Mark::Arrow(..)), "{:?}", c.annotations[1].mark);
     }
 }

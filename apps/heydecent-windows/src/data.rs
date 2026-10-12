@@ -247,13 +247,6 @@ pub fn interview_closing() -> Vec<String> {
     ]
 }
 
-pub const MAIN_REPLIES: [&str; 4] = [
-    "on it. i'll keep it short and sweet (ˆ▽ˆ)",
-    "done! i put a note in your Research Buddy so you don't lose it.",
-    "good question. short answer: yes, and i can show you where (^_^)v",
-    "i'll ask Build Desk to take a look and ping you when it's ready.",
-];
-
 pub const INTEGRATIONS: [(&str, &str); 10] = [
     ("Notion", "Search Notion pages and databases, read content, then create, update, comment on, organize, or attach uploaded files to pages, blocks, and rows."),
     ("Linear", "Search Linear issues, teams, projects, cycles, labels, and users, then create or update issues, comments, projects, and milestones."),

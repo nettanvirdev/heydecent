@@ -1,0 +1,123 @@
+// Settings → Skills (macOS SkillsPage.swift): the skills HeyDecent can use, importing a .zip or .skill, and adding
+// skills folders.
+
+import { Theme, Brand } from "../tokens.slint";
+import { Icon, Icons } from "../icons.slint";
+import { WhitePill } from "../kit/buttons.slint";
+import { SectionLabel, SettingsGroup, SettingsRow, Divider, GroupBackground, CandyToggle } from "../kit/controls.slint";
+import { Accent } from "../kit/notchstyle.slint";
+import { St, SkillRow } from "state.slint";
+import { Note, Header, GhostButton, RoundIconButton } from "common.slint";
+
+component SkillRowView {
+    in property <SkillRow> skill;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 12px;
+        Rectangle {
+            width: 30px; height: 30px; y: (parent.height - self.height) / 2;
+            border-radius: 15px;
+            background: (root.skill.enabled ? Accent.current : white).with-alpha(0.12);
+            Icon { glyph: Icons.doc-fill; size: 14px; color: root.skill.enabled ? Accent.current : #ffffff59; }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            horizontal-stretch: 1;
+            min-width: 0;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: start;
+                Text {
+                    text: root.skill.name; font-size: 13.5px; font-weight: 600; overflow: elide;
+                    color: root.skill.enabled ? Theme.text-primary : Theme.text-secondary; vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 18px;
+                    width: src.preferred-width + 14px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: #ffffff14;
+                    src := Text { text: root.skill.source; font-size: 10.5px; font-weight: 600; color: #ffffff8c; }
+                }
+            }
+            Text {
+                text: root.skill.description == "" ? "No description" : root.skill.description;
+                font-size: 11.5px; color: Theme.text-tertiary-13; wrap: word-wrap; overflow: elide; max-height: 31px;
+            }
+        }
+        if hover.has-hover: VerticalLayout { alignment: center; RoundIconButton { icon: Icons.folder; tooltip: "Show in Explorer"; clicked => { St.skill-reveal(root.skill.id); } } }
+        if hover.has-hover && root.skill.imported: VerticalLayout {
+            alignment: center;
+            RoundIconButton { icon: Icons.trash; tooltip: "Remove (moves it to the Recycle Bin)"; clicked => { St.skill-remove(root.skill.id); } }
+        }
+        VerticalLayout { alignment: center; CandyToggle { on: root.skill.enabled; toggled(v) => { St.skill-enabled(root.skill.id, v); } } }
+    }
+    // hover shows the row's buttons; it sits under them so they still take clicks
+    hover := TouchArea { z: -1; }
+}
+
+export component SkillsPage inherits VerticalLayout {
+    spacing: 10px;
+    Header { title: "Skills"; subtitle: "Teach " + Brand.name + " how to do things your way. It reads a skill whenever a request matches it."; }
+    SectionLabel { top: 8px; text: "Your skills"; }
+    if St.skills.length == 0: GroupBackground {
+        height: empty.preferred-height;
+        empty := VerticalLayout {
+            padding-top: 22px;
+            padding-bottom: 22px;
+            spacing: 8px;
+            HorizontalLayout { alignment: center; Icon { glyph: Icons.stack-fill; size: 26px; color: Accent.current; } }
+            Text { text: "No skills yet"; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+            Text { text: "Import a skill file or add a folder of skills below."; font-size: 11.5px; color: Theme.text-tertiary-13; horizontal-alignment: center; }
+        }
+    }
+    if St.skills.length > 0: SettingsGroup {
+        for skill[i] in St.skills: VerticalLayout {
+            if i > 0: Divider { }
+            SkillRowView { skill: skill; }
+        }
+    }
+
+    SectionLabel { top: 8px; text: "Add skills"; }
+    SettingsGroup {
+        SettingsRow {
+            title: "Import a skill";
+            subtitle: "A .zip or .skill file with a SKILL.md inside. It's copied into " + Brand.name + ".";
+            WhitePill { text: St.importing ? "Importing…" : "Choose file…"; height: 28px; font-size: 12.5px; padding-x: 14px; enabled: !St.importing; clicked => { St.skill-import(); } }
+        }
+        Divider { }
+        SettingsRow {
+            title: "Add a skills folder";
+            subtitle: "A skill folder, or a folder full of them. Changes there show up here.";
+            GhostButton { text: "Choose folder…"; fg: Theme.text-primary; clicked => { St.skill-add-folder(); } }
+        }
+        if St.suggest-claude-skills: Divider { }
+        if St.suggest-claude-skills: SettingsRow {
+            title: "Use ~/.claude/skills";
+            subtitle: "Found skills you use with Claude. Add them here too.";
+            GhostButton { text: "Add"; fg: Theme.text-primary; clicked => { St.skill-add-claude(); } }
+        }
+    }
+    if St.skills-note != "": Note { text: St.skills-note; color: St.skills-note-error ? Theme.cursor-red : Accent.current; }
+
+    if St.skill-folders.length > 0: SectionLabel { top: 8px; text: "Folders"; }
+    if St.skill-folders.length > 0: SettingsGroup {
+        for folder[i] in St.skill-folders: VerticalLayout {
+            if i > 0: Divider { }
+            SettingsRow {
+                title: folder.name;
+                subtitle: folder.path;
+                HorizontalLayout {
+                    spacing: 6px;
+                    RoundIconButton { icon: Icons.folder; tooltip: "Show in Explorer"; clicked => { St.folder-reveal(folder.path); } }
+                    RoundIconButton { icon: Icons.xmark; tooltip: "Stop using this folder (its files stay)"; clicked => { St.folder-remove(folder.path); } }
+                }
+            }
+        }
+    }
+    Note { text: "A skill is a folder with a SKILL.md: a name and a one-line description at the top, then instructions and any reference files. " + Brand.name + " and your agents see every skill's name and description, and read the rest only when it's needed, so answers stay fast. Scripts inside skills aren't run."; }
+}

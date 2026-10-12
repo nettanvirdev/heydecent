@@ -1,0 +1,138 @@
+// The look of the notch setup cards, shared by Settings, the peek and the dialogs (macOS Design/NotchStyle.swift):
+// black surfaces, a soft colored glow bleeding in from the left edge, an accent ring,
+// tracked uppercase labels and white pills. No borders.
+
+import { Icon, Glyph } from "../icons.slint";
+
+export global Accent {
+    out property <color> lavender: #B49BEE;
+    out property <color> amber: #F7B955;
+    out property <color> pink: #F58DC4;
+    out property <color> blue: #7FB2FF;
+    out property <color> mint: #7EE0A6;
+    out property <color> teal: #6FD6E0;
+    out property <color> peach: #F59C7A;
+    // The accent of the surface on screen (a settings page, a dialog). Toggles and checks pick it up.
+    in-out property <color> current: #7FB2FF;
+}
+
+// Light bleeding in from the left edge: a blurred ellipse sitting just past it, plus a small white hotspot.
+// Fills its parent; the parent clips.
+export component EdgeGlow {
+    in property <color> color;
+    in property <float> reach: 1;
+    in property <float> anchor: 0.28;
+    in property <float> intensity: 1;
+    in property <bool> hotspot: true;
+    width: 100%;
+    height: 100%;
+
+    // SwiftUI blurs an ellipse whose center sits just past the edge. A drop shadow that wide gets cut off in a
+    // hard line, so this is a radial gradient with a Gaussian-like falloff that reaches zero inside its square,
+    // squashed into the ellipse. The half sizes include the blur.
+    private property <color> c: root.color;
+    animate c { duration: 400ms; easing: ease-in-out; }
+    glow := Rectangle {
+        property <length> rx: 145px * root.reach;
+        property <length> ry: root.height * 0.575 + 70px * root.reach;
+        width: 2 * self.rx;
+        height: 2 * self.rx;
+        x: -20px * root.reach - self.rx;
+        y: root.height / 2 + root.height * root.anchor - self.rx;
+        transform-scale-y: self.ry / self.rx;
+        background: @radial-gradient(circle,
+            root.c.with-alpha(0.75 * root.intensity) 0%,
+            root.c.with-alpha(0.66 * root.intensity) 10%,
+            root.c.with-alpha(0.50 * root.intensity) 20%,
+            root.c.with-alpha(0.32 * root.intensity) 30%,
+            root.c.with-alpha(0.17 * root.intensity) 40%,
+            root.c.with-alpha(0.07 * root.intensity) 50%,
+            root.c.with-alpha(0.02 * root.intensity) 60%,
+            transparent 68%);
+    }
+    if root.hotspot: Rectangle {
+        property <length> rx: 50px * root.reach;
+        property <length> ry: root.height * 0.275 + 30px * root.reach;
+        width: 2 * self.rx;
+        height: 2 * self.rx;
+        x: -6px * root.reach - self.rx;
+        y: root.height / 2 + root.height * (root.anchor + 0.08) - self.rx;
+        transform-scale-y: self.ry / self.rx;
+        background: @radial-gradient(circle,
+            #ffffff.with-alpha(0.30 * root.intensity) 0%,
+            #ffffff.with-alpha(0.16 * root.intensity) 20%,
+            #ffffff.with-alpha(0.05 * root.intensity) 40%,
+            transparent 62%);
+    }
+}
+
+// The surface everything sits on: black with the accent glow on the left.
+export component NotchSurface inherits Rectangle {
+    in property <color> accent;
+    in property <float> reach: 1;
+    in property <float> anchor: 0.28;
+    in property <float> intensity: 1;
+    in property <bool> hotspot: true;
+    background: black;
+    clip: true;
+    EdgeGlow {
+        color: root.accent;
+        reach: root.reach;
+        anchor: root.anchor;
+        intensity: root.intensity;
+        hotspot: root.hotspot;
+    }
+    @children
+}
+
+// Ring with a symbol, like an activity gauge.
+export component StepRing {
+    in property <Glyph> symbol;
+    in property <color> accent;
+    in property <float> progress: 1;
+    in property <length> size: 42px;
+    width: root.size;
+    height: root.size;
+    private property <length> line: root.size / 8.4;
+    private property <float> shown: root.progress;
+    animate shown { duration: 600ms; easing: cubic-bezier(0.25, 1.1, 0.4, 1); }
+
+    Rectangle {
+        width: root.size - root.line;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.line;
+        border-color: #ffffff1f;
+    }
+    // the trimmed arc, from 12 o'clock clockwise
+    private property <float> a: Math.min(0.9999, Math.max(0.0001, root.shown)) * 360;
+    private property <float> r: 50 - 50 / 8.4 / 2;
+    if root.shown > 0.001: Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 " + (50 - root.r) + " A " + root.r + " " + root.r + " 0 " + (root.a > 180 ? 1 : 0) + " 1 "
+            + (50 + root.r * Math.sin(root.a * 1deg)) + " " + (50 - root.r * Math.cos(root.a * 1deg));
+        fill: transparent;
+        stroke: root.accent;
+        stroke-width: root.line;
+        stroke-line-cap: round;
+    }
+    Icon {
+        glyph: root.symbol;
+        size: root.size / 3 * 1.15;
+        color: root.accent;
+        stroke-width: self.size / 8;
+    }
+}
+
+// Tracked uppercase label ("STEP 1 OF 3 · MICROPHONE").
+export component NotchLabel inherits Text {
+    in property <string> label;
+    text: root.label.to-uppercase();
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 1.6px;
+    color: #ffffff80;
+}

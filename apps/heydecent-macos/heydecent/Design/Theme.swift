@@ -37,7 +37,6 @@ enum Theme {
     static let sidebar = Color(hex: 0x1F1F1F)
     static let content = Color(hex: 0x1C1C1C)
     static let group = Color(hex: 0x2A2A2A)
-    static let groupRim = Color.white.opacity(0.07)
     static let sidebarSelected = Color(hex: 0x3A3A39)
     static let field = Color(hex: 0x2A2A2C)
     static let suggestionCard = Color(hex: 0x3A3A3C)
@@ -159,10 +158,6 @@ struct GroupBackground: View {
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(Theme.group)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.groupRim, lineWidth: 1)
-            )
     }
 }
 

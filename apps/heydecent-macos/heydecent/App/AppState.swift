@@ -240,8 +240,7 @@ final class AppState {
             return tourStep == .curious ? CGSize(width: 760, height: 594) : CGSize(width: 498, height: 570)
         }
         switch onboardingStep {
-        case .welcome: return CGSize(width: 440, height: 326)
-        case .hello: return CGSize(width: 440, height: 466)
+        case .welcome, .hello: return CGSize(width: 432, height: 372)
         }
     }
 

@@ -6,9 +6,12 @@ import SwiftUI
 struct BehindWindowBlur: NSViewRepresentable {
     var cornerRadius: CGFloat
     var material: NSVisualEffectView.Material = .hudWindow
+    /// Force light or dark glass regardless of the window's appearance (nil = inherit).
+    var appearance: NSAppearance.Name? = nil
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
+        if let appearance { view.appearance = NSAppearance(named: appearance) }
         view.blendingMode = .behindWindow
         view.state = .active
         view.material = material

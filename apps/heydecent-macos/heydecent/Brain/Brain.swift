@@ -322,11 +322,12 @@ final class Brain {
                                            agentTools: ToolRegistry.shared.summary, agentRuns: AgentRunner.shared.contextLines(),
                                            control: canControl ? control.turnContext : nil)
         var parts: [LLMPart] = []
+        let lastDid = store.main.live.last(where: { $0.role == .assistant })?.actions ?? []
         if let shot, model.supportsImages {
             parts.append(.image(shot.jpeg, mediaType: "image/jpeg"))
             if let closeUp = shot.closeUp { parts.append(.image(closeUp, mediaType: "image/jpeg")) }
         }
-        parts.append(.text(context + "\n\n" + text))
+        parts.append(.text(context + "\n\n" + (lastDid.isEmpty ? "" : Self.didLine(lastDid) + "\n") + text))
         var request = LLMRequest(
             model: model.id,
             system: SystemPrompt.make(vocabulary: settings.vocabulary),
@@ -494,9 +495,10 @@ final class Brain {
 
         // Keep the exchange (text only; screenshots aren't kept), and compact in the background when it's grown.
         // What it really did goes with the words, so later turns don't doubt it when the screen has moved on.
-        var wire = parser.raw.isEmpty ? "…" : parser.raw
-        if !control.log.isEmpty { wire += "\n<did>" + control.log.joined(separator: " · ") + "</did>" }
-        store.appendToMain(ChatEntry(role: .assistant, text: replyText, wire: wire))
+        var entry = ChatEntry(role: .assistant, text: ReplyParser.stripActionNotes(replyText),
+                              wire: parser.raw.isEmpty ? "…" : ReplyParser.stripActionNotes(parser.raw))
+        if !control.log.isEmpty { entry.actions = control.log }
+        store.appendToMain(entry)
         store.streamingReply = nil
         if Compactor.shouldCompact(store.main) {
             Task { await Compactor.compactMain() }
@@ -904,6 +906,11 @@ extension Brain {
         return HTTP.jsonData(results)
     }
 
+    /// For the next turn: what the last answer did on the Mac, so a changed screen isn't mistaken for a mistake.
+    static func didLine(_ actions: [String]) -> String {
+        "(Your last answer really did this on the Mac, and it worked: \(actions.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }.joined(separator: "; ")).)"
+    }
+
     /// The end of a reply says it's about to do more ("I'll search for it next", "now let me open…")
     /// rather than finishing or asking.
     static func promisesMore(_ text: String) -> Bool {
@@ -934,13 +941,22 @@ extension Brain {
     /// failed leaves a question without an answer), and ends on an answer so the new question follows.
     static func wireHistory(_ entries: [ChatEntry]) -> [LLMMessage] {
         var out: [(role: LLMRole, text: String)] = []
+        // What the previous answer really did, told in the next user line (never in the brain's own words,
+        // which it would copy).
+        var did: [String] = []
         for entry in entries where entry.role != .note {
             let role: LLMRole = entry.role == .user ? .user : .assistant
             if out.isEmpty, role == .assistant { continue }
+            var wire = entry.wire
+            if role == .user, !did.isEmpty {
+                wire = Self.didLine(did) + "\n" + wire
+                did = []
+            }
+            if role == .assistant { did = entry.actions ?? [] }
             if let last = out.last, last.role == role {
-                out[out.count - 1].text += "\n\n" + entry.wire
+                out[out.count - 1].text += "\n\n" + wire
             } else {
-                out.append((role, entry.wire))
+                out.append((role, wire))
             }
         }
         if out.last?.role == .user { out.removeLast() }

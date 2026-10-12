@@ -428,7 +428,7 @@ final class ComputerControl {
         if let app = MusicApps.appName(args["app"] as? String), let script = MusicApps.script(app: app, action: action, value: value) {
             let result = await AppleScriptRunner.run(script)
             if result.ok {
-                if action == "now_playing" { return .done("\(app) — \(result.output)") }
+                if action == "now_playing" { return .done(Self.nowPlaying(app: app, result.output)) }
                 return .done("\(app): \(action.replacingOccurrences(of: "_", with: " "))\(value.map { " \($0)" } ?? "") done.")
             }
             if AppleScriptRunner.isPermissionError(result.error) { return Self.scriptOutcome(result, app: app) }
@@ -442,6 +442,18 @@ final class ComputerControl {
         }
         MediaKeys.press(key)
         return .done("Pressed the \(action.replacingOccurrences(of: "_", with: " ")) media key (it controls whatever is playing).")
+    }
+
+    /// "playing: X by Y (Z)" → a sentence that can't be misread.
+    static func nowPlaying(app: String, _ output: String) -> String {
+        if output == "stopped" { return "\(app) isn't playing anything (stopped)." }
+        let state = output.prefix { $0 != ":" }
+        let track = output.drop { $0 != ":" }.dropFirst().trimmingCharacters(in: .whitespaces)
+        switch state {
+        case "playing": return "\(app) is PLAYING right now (this is current, newer than anything said before): \(track)."
+        case "paused": return "\(app) is PAUSED right now (this is current, newer than anything said before) on: \(track)."
+        default: return "\(app): \(output)"
+        }
     }
 
     private static func scriptOutcome(_ result: AppleScriptRunner.Result, app: String?) -> Outcome {

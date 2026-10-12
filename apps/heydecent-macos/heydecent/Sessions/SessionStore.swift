@@ -24,6 +24,23 @@ nonisolated struct ChatEntry: Codable, Identifiable, Equatable {
     /// What the tool returned, cut for display. Nil while it's still running.
     var detail: String?
     var isError: Bool?
+
+    /// Assistant lines: what it really did on the Mac in that answer (shown to the brain next turn, never as its words).
+    var actions: [String]?
+
+    /// Older answers kept the actions in their own text as `<did>…</did>`: move them out.
+    mutating func liftActionNotes() {
+        guard role == .assistant, wire.contains("<did>") || text.contains("<did>") else { return }
+        var found: [String] = []
+        for m in wire.matches(of: #/<did>(.*?)</did>/#.dotMatchesNewlines()) {
+            found += String(m.1).components(separatedBy: " · ").filter { !$0.isEmpty }
+        }
+        var unique: [String] = []
+        for a in found where !unique.contains(a) { unique.append(a) }
+        if !unique.isEmpty { actions = (actions ?? []) + unique }
+        wire = ReplyParser.stripActionNotes(wire)
+        text = ReplyParser.stripActionNotes(text)
+    }
 }
 
 /// Where an agent run stands.
@@ -136,7 +153,8 @@ final class SessionStore {
 
     private init() {
         if let data = try? Data(contentsOf: Self.mainURL),
-           let session = try? Self.decoder.decode(ChatSession.self, from: data) {
+           var session = try? Self.decoder.decode(ChatSession.self, from: data) {
+            for i in session.entries.indices { session.entries[i].liftActionNotes() }
             main = session
         } else {
             main = ChatSession(kind: .main, title: "Main")

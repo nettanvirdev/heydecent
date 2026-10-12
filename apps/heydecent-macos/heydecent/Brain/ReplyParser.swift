@@ -250,8 +250,17 @@ nonisolated struct ReplyParser {
     }
 
     /// Collapses whitespace and strips markdown the bubble can't render.
+    /// Removes `<did>…</did>` notes (and stray halves of them, since replies are cut into sentences).
+    static func stripActionNotes(_ s: String) -> String {
+        guard s.contains("did>") else { return s }
+        var t = s.replacingOccurrences(of: #"(?s)<did>.*?</did>"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"<did>[^<]*"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "</did>", with: "")
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func clean(_ s: String) -> String {
-        var t = s.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "").replacingOccurrences(of: "`", with: "")
+        var t = stripActionNotes(s).replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "").replacingOccurrences(of: "`", with: "")
         t = t.replacingOccurrences(of: #"(?m)^\s*(#+|[-*•]|\d+\.)\s+"#, with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespaces)

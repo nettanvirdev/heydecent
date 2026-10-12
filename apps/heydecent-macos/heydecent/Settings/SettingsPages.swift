@@ -77,11 +77,23 @@ struct AccountPage: View {
 
 struct GeneralPage: View {
     @Bindable private var app = AppState.shared
+    @State private var openAtLogin = LoginItem.isOn
+    @State private var loginNote: String?
 
     var body: some View {
         PageHeader(title: "General", subtitle: "How \(Brand.name) behaves on your Mac.")
         SectionLabel(text: "Behavior").padding(.top, 8)
         SettingsGroup {
+            SettingsRow(title: "Open at login", subtitle: loginNote ?? "Start \(Brand.name) when you log in to your Mac.") {
+                Toggle("", isOn: $openAtLogin).toggleStyle(CandyToggleStyle())
+            }
+            .onChange(of: openAtLogin) {
+                loginNote = LoginItem.set(openAtLogin)
+                openAtLogin = LoginItem.isOn
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                openAtLogin = LoginItem.isOn
+            }
             SettingsRow(title: "Show in Dock", subtitle: "Turn off to keep \(Brand.name) notch only.") {
                 Toggle("", isOn: $app.showInDock).toggleStyle(CandyToggleStyle())
             }

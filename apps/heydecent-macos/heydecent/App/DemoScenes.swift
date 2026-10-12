@@ -32,6 +32,23 @@ enum DemoScenes {
                 }
             }
         }
+        // QA: try connecting to an MCP URL and print the result (nothing saved): `-probeMCP <url>`.
+        if let i = args.firstIndex(of: "-probeMCP"), i + 1 < args.count {
+            // Optional auth from the environment (never a launch argument): HD_PROBE_AUTH="Bearer …".
+            let auth = ProcessInfo.processInfo.environment["HD_PROBE_AUTH"]
+            let headers = auth == nil ? [] : [HeaderSetting(name: "Authorization")]
+            let server = ToolServer(name: "probe", kind: .mcpURL(MCPURLSettings(url: args[i + 1], headers: headers)))
+            Task {
+                do {
+                    let (connection, tools) = try await ToolRegistry.open(server, secrets: auth.map { [HeaderSetting.field("Authorization"): $0] } ?? [:], specText: nil)
+                    connection.close()
+                    print("probe: connected, \(tools.count) tools")
+                } catch {
+                    print("probe: \(error.localizedDescription)")
+                }
+                exit(0)
+            }
+        }
         // QA: open the edit form of the first saved tool: `-editFirstTool`.
         if args.contains("-editFirstTool") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {

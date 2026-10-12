@@ -264,8 +264,20 @@ nonisolated final class MCPHTTPTransport: MCPTransport, @unchecked Sendable {
         let (id, version) = lock.withLock { (sessionID, self.version) }
         if let id { request.setValue(id, forHTTPHeaderField: "Mcp-Session-Id") }
         if let version { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
-        let (bytes, response) = try await session.bytes(for: request)
+        let bytes: URLSession.AsyncBytes, response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request)
+        } catch let error as URLError where error.code == .appTransportSecurityRequiresSecureConnection {
+            // A redirect to plain http (the Mac blocks those).
+            let target = error.failingURL?.absoluteString ?? "an http:// address"
+            throw ToolError("This URL redirects to \(target), which isn't a secure address and probably not an MCP server. Check the URL (MCP servers often end in /mcp).")
+        }
         guard let http = response as? HTTPURLResponse else { throw ToolError("Not an HTTP response.") }
+        // Redirected to an ordinary web page instead of an MCP endpoint.
+        if (200..<300).contains(http.statusCode), http.mimeType == "text/html" {
+            let landed = http.url.map { $0 == url ? "" : " (it redirects to \($0.absoluteString))" } ?? ""
+            throw ToolError("This URL returns a web page, not an MCP server\(landed). Check the address.")
+        }
         if let newID = http.value(forHTTPHeaderField: "Mcp-Session-Id"), !newID.isEmpty {
             lock.withLock { sessionID = newID }
         }

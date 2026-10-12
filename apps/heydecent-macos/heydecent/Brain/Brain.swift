@@ -360,7 +360,7 @@ final class Brain {
         // With the Mac tools on, what's written before the first tool call waits: if it only leads into instant
         // actions ("pausing, then skipping ahead. paused and skipped."), it's dropped and only the result after
         // them is said. A long reply (a real answer) is said as it comes.
-        var holding = canControl
+        var holding = canControl || !SkillLibrary.shared.enabledSkills.isEmpty
         var held: [ReplySegment] = []
         /// Dropped words' place in the raw reply, to cut them from what's saved.
         var droppedRaw: [Range<Int>] = []
@@ -495,7 +495,7 @@ final class Brain {
                 // announce instant Mac actions (music, scripts, shortcuts) are dropped: the result says it.
                 handle(parser.finish())
                 if holding {
-                    let instant = toolUses.allSatisfy { ["mac__media", "mac__applescript", "mac__shortcut"].contains($0.name) }
+                    let instant = toolUses.allSatisfy { ["mac__media", "mac__applescript", "mac__shortcut", "skill__read"].contains($0.name) }
                     if instant, !held.isEmpty {
                         mark("dropped announcement: \(held.map(\.display).joined(separator: " "))")
                         droppedRaw.append(roundRawStart..<parser.raw.count)

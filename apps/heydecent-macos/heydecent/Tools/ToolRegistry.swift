@@ -63,6 +63,8 @@ final class ToolRegistry {
                                      description: tool.description, inputSchema: tool.inputSchema, readOnly: tool.readOnly))
             }
         }
+        // The user's skills (read on demand).
+        out += SkillLibrary.shared.tools
         return out
     }
 
@@ -79,11 +81,13 @@ final class ToolRegistry {
                                      description: tool.description, inputSchema: tool.inputSchema, readOnly: tool.readOnly))
             }
         }
+        out += SkillLibrary.shared.tools
         return out
     }
 
     /// Runs a tool. Never throws: failures come back as an error result the model can read.
     func call(_ tool: AgentTool, input: Data) async -> ToolCallResult {
+        if tool.serverID == SkillLibrary.serverID { return SkillLibrary.shared.read(input) }
         guard let server = server(tool.serverID), server.enabled else {
             return .error("Tool \(tool.name) isn't available: its server was removed or turned off.")
         }

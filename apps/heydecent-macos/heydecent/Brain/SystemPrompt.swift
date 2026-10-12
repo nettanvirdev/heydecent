@@ -112,6 +112,8 @@ enum SystemPrompt {
         conversation as <agent_report>; use them to answer follow-ups. Never read tags out or mention them.
         """
         if ControlSettings.mode != .off { s += "\n\n" + control(mode: ControlSettings.mode, instructions: ControlSettings.instructions) }
+        let skills = SkillLibrary.shared.promptBlock
+        if !skills.isEmpty { s += "\n\n" + skills }
         let words = vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !words.isEmpty {
             s += "\n\nWords the user cares about (spell them exactly like this): " + words.joined(separator: ", ") + "."

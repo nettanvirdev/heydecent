@@ -48,6 +48,10 @@ enum AgentPrompt {
             let servers = Array(Set(tools.map(\.serverName))).sorted()
             lines.append("You have \(tools.count) tools, from: \(servers.joined(separator: ", ")).")
         }
+        if tools.contains(where: { $0.serverID == SkillLibrary.serverID }) {
+            let skills = SkillLibrary.shared.enabledSkills.prefix(50).map { "- \($0.name): \(String($0.description.prefix(240)))" }
+            lines.append("The user's skills (instructions for doing certain tasks well): when the task matches one, read it first with skill__read and follow it.\n" + skills.joined(separator: "\n"))
+        }
         return "<context>\n\(lines.joined(separator: "\n"))\n</context>\n\nTask: \(title)\n\n\(task)"
     }
 }

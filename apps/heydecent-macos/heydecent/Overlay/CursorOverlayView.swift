@@ -25,14 +25,19 @@ struct CursorOverlayView: View {
 
                 if cursor.bubbleVisible, !cursor.bubble.isEmpty {
                     GeometryReader { g in
-                        // Near the right edge the bubble hangs to the left of the cursor instead of running off screen.
+                        // Beside the cursor, on a side where it doesn't cover the drawings (or run off screen).
                         let width: CGFloat = 310
-                        let flip = cursor.position.x + 10 + width > g.size.width - 8
-                        let y = min(cursor.position.y + 24, g.size.height - 120)
+                        let drawn = cursor.annotations.filter { if case .spotlight = $0.mark { false } else { true } }
+                        let origin = MarkLayout.bubbleOrigin(cursor: cursor.position,
+                                                             size: MarkLayout.bubbleSize(cursor.bubble, width: width),
+                                                             avoiding: drawn.map(\.mark.bounds) + drawn.compactMap(\.labelRect),
+                                                             screen: g.size)
+                        let flip = origin.x + width / 2 < cursor.position.x
                         SpeechBubble(text: cursor.bubble)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(width: width, alignment: flip ? .topTrailing : .topLeading)
-                            .offset(x: flip ? max(8, cursor.position.x - width + 4) : cursor.position.x + 10, y: y)
+                            .offset(x: origin.x, y: origin.y)
+                            .animation(.easeOut(duration: 0.2), value: origin)
                             .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: flip ? .topTrailing : .topLeading)))
                     }
                 }
@@ -123,21 +128,6 @@ nonisolated struct WobblyEllipse: Shape {
     }
 }
 
-nonisolated struct ArrowStroke: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let start = CGPoint(x: r.maxX, y: r.minY)
-        let end = CGPoint(x: r.minX, y: r.maxY)
-        p.move(to: start)
-        p.addQuadCurve(to: end, control: CGPoint(x: r.midX + r.width * 0.15, y: r.midY + r.height * 0.25))
-        // Arrow head
-        p.move(to: CGPoint(x: end.x + 13, y: end.y - 1))
-        p.addLine(to: end)
-        p.addLine(to: CGPoint(x: end.x + 3, y: end.y - 13))
-        return p
-    }
-}
-
 private struct AnnotationView: View {
     let annotation: Annotation
     let color: Color
@@ -159,21 +149,14 @@ private struct AnnotationView: View {
         let progress = annotation.progress
         switch annotation.mark {
         case .circle(let c, let r):
-            // Mirror the arrow to the left when there's no room on the right.
-            let flip = c.x + r.width + 110 > screen.width
+            // Just the loop: the label pill names it (a flourish arrow here pointed at nothing once
+            // labels started moving out of each other's way).
             WobblyEllipse()
                 .trim(from: 0, to: progress)
                 .stroke(color, style: stroke)
                 .shadow(color: color.opacity(0.7), radius: 5)
                 .frame(width: r.width * 2 + 16, height: r.height * 2 + 16)
                 .position(x: c.x, y: c.y)
-            ArrowStroke()
-                .trim(from: 0, to: max(0, progress * 1.6 - 0.6))
-                .stroke(color, style: stroke)
-                .shadow(color: color.opacity(0.7), radius: 5)
-                .frame(width: 70, height: 34)
-                .scaleEffect(x: flip ? -1 : 1, y: 1)
-                .position(x: flip ? c.x - r.width - 48 : c.x + r.width + 48, y: c.y - r.height - 6)
         case .box(let rect):
             let box = rect.insetBy(dx: -8, dy: -8)
             RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// `-selftest brain`: the reply parser and the system prompt.
@@ -117,6 +118,54 @@ enum BrainSelfTest {
         let prompt = SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"])
         check("prompt: stable", prompt == SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"]))
         check("prompt: has point format and vocabulary", prompt.contains("[[point:X,Y,R|label]]") && prompt.contains("Tanvir"))
+        // Every kind has a "use it when" rule and the examples mix kinds, so the model doesn't fall back to box and point.
+        let kinds = ["tap", "note", "spotlight", "arrow", "highlight", "underline", "check", "cross", "path", "point", "box"]
+        check("prompt: every mark kind has a when-to-use rule", kinds.allSatisfy { prompt.contains("-> \($0)") || prompt.contains("-> \($0) ") || prompt.contains("and \($0)") || prompt.contains("or \($0)") })
+        let tagged = ReplyParser.parseTag("highlight:120,400,520,430|the error") != nil && ReplyParser.parseTag("underline:140,366,460,382|path") != nil
+            && ReplyParser.parseTag("spotlight:0,60,420,900|inbox") != nil && ReplyParser.parseTag("note:1100,60|green means all synced") != nil
+        check("prompt: example tags parse", tagged)
+
+        // Snapping marks onto the real words and buttons.
+        typealias W = ScreenText.Word
+        let words = [W(text: "File", box: CGRect(x: 20, y: 4, width: 30, height: 14), line: 0),
+                     W(text: "Export…", box: CGRect(x: 300, y: 200, width: 60, height: 14), line: 1),
+                     W(text: "New", box: CGRect(x: 40, y: 80, width: 30, height: 14), line: 2),
+                     W(text: "session", box: CGRect(x: 74, y: 80, width: 54, height: 14), line: 2),
+                     W(text: "error:", box: CGRect(x: 100, y: 400, width: 44, height: 16), line: 3),
+                     W(text: "file", box: CGRect(x: 148, y: 400, width: 28, height: 16), line: 3),
+                     W(text: "missing", box: CGRect(x: 180, y: 400, width: 60, height: 16), line: 3),
+                     W(text: "next", box: CGRect(x: 100, y: 422, width: 40, height: 16), line: 4)]
+        let tapExport = MarkSnapper.snap(ReplyParser.parseTag("tap:318,222|export")!, words: words, width: 1280)
+        check("snap: tap moves onto its words", tapExport.x == 330 && tapExport.y == 207, "\(tapExport.x),\(tapExport.y)")
+        let phrase = MarkSnapper.snap(ReplyParser.parseTag("point:90,95,20|new session")!, words: words, width: 1280)
+        check("snap: a whole-label phrase, oval hugs it", phrase.x == 84 && phrase.y == 87 && phrase.x2 == 44 && phrase.y2 == 7, "\(phrase.x),\(phrase.y) \(phrase.x2)×\(phrase.y2)")
+        let far = MarkSnapper.snap(ReplyParser.parseTag("tap:1000,700|export")!, words: words, width: 1280)
+        check("snap: too far away stays put", far.x == 1000 && far.y == 700)
+        let vague = MarkSnapper.snap(ReplyParser.parseTag("tap:300,210|click here")!, words: words, width: 1280)
+        check("snap: a vague label stays put", vague.x == 300)
+        let hl = MarkSnapper.snap(ReplyParser.parseTag("highlight:90,392,260,421|the error")!, words: words, width: 1280)
+        check("snap: highlight hugs the line, not the next one", abs(hl.x - 97) < 0.1 && abs(hl.y - 398) < 0.1 && abs(hl.x2 - 243) < 0.1 && abs(hl.y2 - 418) < 0.1,
+              "\(hl.x),\(hl.y) \(hl.x2),\(hl.y2)")
+        let ul = MarkSnapper.snap(ReplyParser.parseTag("underline:96,396,250,414|error")!, words: words, width: 1280)
+        check("snap: underline under the text", ul.x == 100 && ul.x2 == 240 && ul.y2 == 416, "\(ul.x)…\(ul.x2) y\(ul.y2)")
+        let legacy = ReplyParser.parseTag("underline:40,220,96|x")!
+        check("parser: underline baseline form keeps y", legacy.y == 96 && legacy.y2 == 96 && legacy.x2 == 220)
+        let icon = MarkSnapper.snap(ReplyParser.parseTag("tap:505,52|trash")!, words: words, width: 1280) { p in
+            CGRect(x: 490, y: 40, width: 24, height: 24).insetBy(dx: -12, dy: -12).contains(p) ? CGRect(x: 490, y: 40, width: 24, height: 24) : nil
+        }
+        check("snap: icon without words snaps to its button", icon.x == 502 && icon.y == 52)
+        let arrow = MarkSnapper.snap(ReplyParser.parseTag("arrow:600,600,320,215|export")!, words: words, width: 1280)
+        check("snap: arrow tip ends at its target", hypot(arrow.x2 - 330, arrow.y2 - 207) < 40 && hypot(arrow.x2 - 330, arrow.y2 - 207) > 10)
+        let boxed = MarkSnapper.snap(ReplyParser.parseTag("box:10,10,200,200|panel")!, words: words, width: 1280)
+        // The speech bubble steps aside from the drawings.
+        let screenSize = CGSize(width: 1512, height: 982)
+        let bubble = MarkLayout.bubbleSize("Here's Artifacts and Customize just below it. The Create PR button", width: 310)
+        let free = MarkLayout.bubbleOrigin(cursor: CGPoint(x: 400, y: 300), size: bubble, avoiding: [], screen: screenSize)
+        check("bubble: below right by default", free == CGPoint(x: 410, y: 324))
+        let prMark = CGRect(x: 1020, y: 860, width: 90, height: 30)
+        let moved = MarkLayout.bubbleOrigin(cursor: CGPoint(x: 1115, y: 880), size: bubble, avoiding: [prMark], screen: screenSize)
+        check("bubble: off the mark near the bottom", !CGRect(origin: moved, size: bubble).intersects(prMark), "\(moved)")
+        check("snap: boxes are left alone", boxed == ReplyParser.parseTag("box:10,10,200,200|panel")!)
         return ok
     }
 }

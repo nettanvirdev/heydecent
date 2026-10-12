@@ -15,7 +15,8 @@ extension Mark {
         case .highlight(let rect), .spotlight(let rect):
             return rect.insetBy(dx: -4, dy: -2)
         case .underline(let from, let to):
-            return CGRect(x: from.x, y: min(from.y, to.y) - 4, width: max(1, to.x - from.x), height: 10)
+            // The line plus the text it's under, so labels don't sit on the words.
+            return CGRect(x: from.x, y: min(from.y, to.y) - 20, width: max(1, to.x - from.x), height: 26)
         case .arrow(let from, let to):
             return CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: max(8, abs(to.x - from.x)), height: max(8, abs(to.y - from.y)))
         case .cross(let c, let size), .check(let c, let size):
@@ -135,6 +136,38 @@ enum MarkLayout {
         }
         let r = best?.0 ?? rect(candidates[0])
         return CGPoint(x: r.midX, y: r.midY)
+    }
+
+    /// Rough size of the speech bubble for `text` at `width` (12.5 pt semibold, 9/6 pt padding).
+    static func bubbleSize(_ text: String, width: CGFloat) -> CGSize {
+        let perLine = max(1, (width - 18) / 7.1)
+        let lines = max(1, Int((CGFloat(text.count) / perLine).rounded(.up)))
+        return CGSize(width: width, height: CGFloat(lines) * 16 + 12)
+    }
+
+    /// Where the speech bubble's top-left goes: beside the cursor (below right, below left, above right,
+    /// above left), on the first side that's on screen and doesn't cover a drawing or its label.
+    static func bubbleOrigin(cursor: CGPoint, size: CGSize, avoiding occupied: [CGRect], screen: CGSize) -> CGPoint {
+        let candidates = [
+            CGPoint(x: cursor.x + 10, y: cursor.y + 24),
+            CGPoint(x: cursor.x - size.width + 4, y: cursor.y + 24),
+            CGPoint(x: cursor.x + 10, y: cursor.y - size.height - 12),
+            CGPoint(x: cursor.x - size.width + 4, y: cursor.y - size.height - 12),
+        ]
+        func clamped(_ p: CGPoint) -> CGRect {
+            CGRect(x: min(max(8, p.x), screen.width - size.width - 8), y: min(max(8, p.y), screen.height - size.height - 8),
+                   width: size.width, height: size.height)
+        }
+        var best: (CGRect, CGFloat)?
+        for c in candidates {
+            let r = clamped(c)
+            // Clamping can slide it under the cursor itself; that counts against it too.
+            let cost = occupied.reduce(CGFloat(0)) { $0 + overlap($1, r) }
+                + (r.insetBy(dx: -4, dy: -4).contains(cursor) ? 0.5 : 0)
+            if cost == 0 { return r.origin }
+            if best == nil || cost < best!.1 { best = (r, cost) }
+        }
+        return best?.0.origin ?? clamped(candidates[0]).origin
     }
 }
 

@@ -550,7 +550,12 @@ final class Brain {
         CursorModel.shared.say(message, hold: 5)
     }
 
-    private func point(at tag: PointTag, in shot: Screenshot) {
+    private func point(at original: PointTag, in shot: Screenshot) {
+        // Land on the real thing: the label's words on screen, or the button under the guess.
+        let tag = MarkSnapper.snap(original, words: shot.text?.words, width: Double(shot.pixelWidth)) { px in
+            ControlFinder.control(near: shot.globalPoint(x: px.x, y: px.y)).map { shot.pixelRect(global: $0) }
+        }
+        if tag != original { mark("snap \(tag.shape) \(Int(original.x)),\(Int(original.y)) → \(Int(tag.x)),\(Int(tag.y))") }
         let a = shot.overlayPoint(x: tag.x, y: tag.y)
         let b = shot.overlayPoint(x: tag.x2, y: tag.y2)
         let rect = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
@@ -558,7 +563,16 @@ final class Brain {
         let mark: Mark
         switch tag.shape {
         case .circle:
-            mark = .circle(center: a, radius: CGSize(width: r * 1.15, height: r * 0.85))
+            if tag.x2 > 0, tag.y2 > 0 {
+                // Fitted around a word or button: the smallest oval that holds its box with a little air
+                // (the loop is drawn 8 pt outside its radius).
+                let half = CGSize(width: shot.overlayLength(tag.x2), height: shot.overlayLength(tag.y2))
+                let outerY = half.height + 9
+                let outerX = half.width / (1 - pow(half.height / outerY, 2)).squareRoot() + 5
+                mark = .circle(center: a, radius: CGSize(width: max(6, outerX - 8), height: max(4, outerY - 8)))
+            } else {
+                mark = .circle(center: a, radius: CGSize(width: r * 1.15, height: r * 0.85))
+            }
         case .box, .highlight, .spotlight:
             // Too small for a box: circle it instead.
             guard rect.width > 12, rect.height > 8 else {
@@ -567,7 +581,9 @@ final class Brain {
             }
             mark = tag.shape == .box ? .box(rect) : tag.shape == .highlight ? .highlight(rect) : .spotlight(rect)
         case .underline:
-            mark = .underline(from: CGPoint(x: a.x, y: a.y + 3), to: CGPoint(x: max(b.x, a.x + 20), y: a.y + 3))
+            // Along the bottom of the text (y2; the same as y in the older baseline form).
+            let y = max(a.y, b.y) + 3
+            mark = .underline(from: CGPoint(x: a.x, y: y), to: CGPoint(x: max(b.x, a.x + 20), y: y))
         case .arrow:
             mark = .arrow(from: a, to: b)
         case .cross:

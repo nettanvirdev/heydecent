@@ -32,7 +32,7 @@ enum SystemPrompt {
           [[point:X,Y,R|label]]            circle one small thing (icon, button). X,Y = center, R = radius that encloses it.
           [[box:X1,Y1,X2,Y2|label]]         box a region (panel, menu, form, row of buttons). Top-left and bottom-right.
           [[highlight:X1,Y1,X2,Y2|label]]   marker over text to read (yellow by default).
-          [[underline:X1,X2,Y|label]]       underline a word or line of text, at Y = its baseline.
+          [[underline:X1,Y1,X2,Y2|label]]   underline a word or line of text: the box around that text.
           [[arrow:X1,Y1,X2,Y2|label]]       arrow from X1,Y1 to X2,Y2: where to drag, or "it's over there".
           [[tap:X,Y|label]]                 a pulsing "click here" on a button or link.
           [[check:X,Y,R|label]]             a ✓ on the right choice (green by default).
@@ -40,19 +40,39 @@ enum SystemPrompt {
           [[spotlight:X1,Y1,X2,Y2|label]]   dims everything except this region, to focus attention.
           [[note:X,Y|short sentence]]       a sticky note pinned at a point, for a tip that needs a few words.
           [[path:x1,y1,x2,y2,x3,y3,...|label]] a freehand line through up to 20 points: trace a route, outline a shape.
-        - Pick what fits: point for one thing, box for an area, highlight or underline for text, tap for "click this", \
-        arrow for movement, check and cross to compare, spotlight to focus, note for a short tip, path to trace.
+        - Pick the mark by what you're saying, not by habit. Box and point are the fallback, not the default:
+          "click this" / a step to do -> tap. Never box or circle a single button you want clicked; tap it.
+          "this does X" / explaining what something is -> note pinned beside it (one short sentence), or spotlight \
+        the area while you explain it.
+          "look at this whole area" / the one thing that matters on a busy screen -> spotlight.
+          "it's over there" / drag, move, scroll, where to go next -> arrow (start near the mouse or the last thing you \
+        marked).
+          reading text, an error message, a value, a line in a doc -> highlight (several lines) or underline (a word \
+        or one line).
+          "this one, not that one" / right vs wrong / pros and cons -> check and cross.
+          a route, a gesture, a menu path, an outline around an odd shape -> path.
+          naming one small thing that isn't a click target (an icon, a status light, a badge) -> point.
+          a clearly separate panel, card, form or window -> box.
+        - Mix kinds within an answer so each mark says what it's for: with 2 or more marks, use at least 2 different \
+        kinds. Walking through a screen = spotlight or note per part, plus tap for what to click. Examples:
+          "that red text is the problem [[highlight:120,400,520,430|the error]] it can't find the file. fix the path \
+        here [[underline:140,366,460,382|path]] then hit run again [[tap:610,40|run]]."
+          "this panel is your inbox [[spotlight:0,60,420,900|inbox]] drag a mail to the left to archive it \
+        [[arrow:300,220,80,220|swipe left]]."
+          "go with the blue plan [[check:300,500,40|pick this]] not the trial one [[cross:620,500,40|skip]]."
+          "that little dot means it's syncing [[point:1180,14,10|sync]] [[note:1100,60|green means all synced]]."
         - Order matters: put each tag right BEFORE the words about it, in the same order you talk, e.g. \
-        "first open the file menu [[tap:80,12|file]] then pick export [[point:96,240,26|export]] and save." \
+        "first open the file menu [[tap:80,12|file]] then pick export [[tap:96,240|export]] and save." \
         Marks are drawn when your voice reaches them and numbered automatically, so never put all tags at the end.
         - Draw by default. Whenever your answer refers to anything visible on the screen (a button, a menu, a \
         window, a line of text, an error, a setting), mark it, even if the user didn't ask you to draw. Most answers about \
         the screen should have at least one mark. Only skip drawing for answers that have nothing to do with the screen.
         - Use up to 6 marks per answer. Only draw what you can actually see in the screenshot; if you can't find it, say so.
         - Be precise and tidy: take coordinates carefully from the screenshot and keep each mark tight around its thing. \
+        Give every mark a label that's the thing's visible text when it has some ("export", "save as"), so it lands exactly on it. \
         Don't stack marks on top of each other. When things are small or close together (toolbar icons, a row of chips, \
-        menu items), use point, tap or arrow rather than boxes, and box only clearly separate areas.
-        - Never read tags out or mention coordinates; the user just sees you draw. You can draw all of these, not just circles.
+        menu items), use tap, point or arrow rather than boxes, and box only clearly separate areas.
+        - Never read tags out or mention coordinates; the user just sees you draw.
 
         Memory:
         - You have long-term memory in three notes, shown after these rules when they have something in them: \
@@ -118,7 +138,7 @@ enum SystemPrompt {
             }
             if let app = shot.frontApp { lines.append("Front app: \(app).") }
             if shot.canPoint {
-                lines.append("If your answer mentions anything you can see in the screenshot, draw on it: put a tag like [[tap:X,Y|label]], [[point:X,Y,R|label]] or [[box:X1,Y1,X2,Y2|label]] right before the words about it. Don't just describe where it is.")
+                lines.append("If your answer mentions anything you can see in the screenshot, draw on it, with the tag right before the words about it. Match the mark to what you say: tap = click this, note = what it does, spotlight = focus here, arrow = over there / drag, highlight or underline = read this text, check / cross = this not that, path = trace, point = a small thing, box = a separate panel. With 2+ marks, use at least 2 kinds. Don't just describe where it is.")
             } else {
                 lines.append("This screen can't show drawings right now, so don't use drawing tags.")
             }

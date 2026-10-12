@@ -19,6 +19,8 @@ nonisolated struct Screenshot: Sendable {
     var canPoint: Bool
     /// The captured display's frame in AppKit global coordinates (points).
     var screenFrame: CGRect
+    /// The words on screen in screenshot pixels, read on-device in the background (for snapping marks).
+    var text: ScreenText?
 
     /// Screenshot pixels → overlay-local points (top-left origin), the space `CursorModel` uses.
     func overlayPoint(x: Double, y: Double) -> CGPoint {
@@ -26,6 +28,19 @@ nonisolated struct Screenshot: Sendable {
     }
 
     func overlayLength(_ px: Double) -> CGFloat { px * screenFrame.width / Double(pixelWidth) }
+
+    /// Screenshot pixels → AppKit global coordinates (points, bottom-left origin).
+    func globalPoint(x: Double, y: Double) -> CGPoint {
+        let p = overlayPoint(x: x, y: y)
+        return CGPoint(x: screenFrame.minX + p.x, y: screenFrame.maxY - p.y)
+    }
+
+    /// A rect in AppKit global coordinates → screenshot pixels (top-left origin).
+    func pixelRect(global r: CGRect) -> CGRect {
+        let kx = Double(pixelWidth) / screenFrame.width, ky = Double(pixelHeight) / screenFrame.height
+        return CGRect(x: (r.minX - screenFrame.minX) * kx, y: (screenFrame.maxY - r.maxY) * ky,
+                      width: r.width * kx, height: r.height * ky)
+    }
 }
 
 /// The raw capture, taken the moment the talk keys go down (so it's ready when they come up).
@@ -38,8 +53,11 @@ nonisolated struct RawCapture: @unchecked Sendable {
 }
 
 enum ScreenCapture {
-    /// Longest side of the image sent to the brain. Smaller = faster first word.
-    static let maxSide: CGFloat = 1024
+    /// Longest side of the image sent to the brain. Bigger = sharper small icons and text (so marks land
+    /// closer) but a slower first word; 1280 stays under the size the API would scale down again.
+    static let maxSide: CGFloat = 1280
+    /// The API shrinks images over about 1.15 megapixels, which would throw the brain's coordinates off.
+    static let maxPixels: CGFloat = 1_150_000
 
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -67,7 +85,7 @@ enum ScreenCapture {
             let filter = SCContentFilter(display: display, excludingWindows: hidden)
             let config = SCStreamConfiguration()
             let frame = screen.frame
-            // Full resolution: the brain gets a 1024-px copy, and a sharp close-up of anything circled.
+            // Full resolution: the brain gets a 1280-px copy, and a sharp close-up of anything circled.
             let scale = screen.backingScaleFactor
             config.width = Int(frame.width * scale)
             config.height = Int(frame.height * scale)
@@ -101,8 +119,12 @@ enum ScreenCapture {
             let full = raw.image
             let frame = raw.screenFrame
             let landscape = frame.width >= frame.height
-            let w = Int((landscape ? maxSide : maxSide * frame.width / frame.height).rounded())
-            let h = Int((landscape ? maxSide * frame.height / frame.width : maxSide).rounded())
+            var w = Int((landscape ? maxSide : maxSide * frame.width / frame.height).rounded())
+            var h = Int((landscape ? maxSide * frame.height / frame.width : maxSide).rounded())
+            if CGFloat(w * h) > maxPixels {
+                let k = (maxPixels / CGFloat(w * h)).squareRoot()
+                w = Int(CGFloat(w) * k); h = Int(CGFloat(h) * k)
+            }
             guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)
             else { return nil }
@@ -158,7 +180,8 @@ enum ScreenCapture {
             let mousePx = CGPoint(x: local.x * CGFloat(w) / frame.width, y: local.y * CGFloat(h) / frame.height)
             let inside = local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height
             return Screenshot(jpeg: jpeg, pixelWidth: w, pixelHeight: h, mouse: inside ? mousePx : nil, closeUp: closeUp,
-                              frontApp: raw.frontApp, canPoint: raw.canPoint, screenFrame: frame)
+                              frontApp: raw.frontApp, canPoint: raw.canPoint, screenFrame: frame,
+                              text: raw.canPoint ? ScreenText.read(full, width: w, height: h) : nil)
         }.value
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something the brain wants to draw on screen, in screenshot pixels. `[[kind:numbers|label|color]]`:
-///   point:X,Y,R  box:X1,Y1,X2,Y2  underline:X1,X2,Y  arrow:X1,Y1,X2,Y2  highlight:X1,Y1,X2,Y2
+///   point:X,Y,R  box:X1,Y1,X2,Y2  underline:X1,Y1,X2,Y2 (or X1,X2,Y)  arrow:X1,Y1,X2,Y2  highlight:X1,Y1,X2,Y2
 ///   cross:X,Y,R  check:X,Y,R  tap:X,Y  spotlight:X1,Y1,X2,Y2  note:X,Y|text  path:x1,y1,x2,y2,…
 nonisolated struct PointTag: Equatable, Sendable {
     enum Shape: String, Sendable { case circle, box, underline, arrow, highlight, cross, check, tap, spotlight, note, path }
@@ -11,7 +11,8 @@ nonisolated struct PointTag: Equatable, Sendable {
     var y: Double
     /// Circle only.
     var radius: Double = 40
-    /// Box: bottom-right. Underline: end. Arrow: tip.
+    /// Box: bottom-right. Underline: end. Arrow: tip. Circle: half width and height when it's been
+    /// fitted around something on screen (0 = use radius).
     var x2: Double = 0
     var y2: Double = 0
     var label: String
@@ -216,8 +217,15 @@ nonisolated struct ReplyParser {
             tag = PointTag(shape: shape, x: x1, y: y1, x2: x2, y2: y2, label: label)
         case "underline":
             guard n.count >= 3 else { return nil }
-            let (x1, x2) = ordered(n[0], n[1])
-            tag = PointTag(shape: .underline, x: x1, y: n[2], x2: x2, y2: n[2], label: label)
+            if n.count >= 4 {
+                // The text's box: drawn along its bottom.
+                let (x1, x2) = ordered(n[0], n[2]), (y1, y2) = ordered(n[1], n[3])
+                tag = PointTag(shape: .underline, x: x1, y: y1, x2: x2, y2: y2, label: label)
+            } else {
+                // Older form X1,X2,Y with Y the baseline.
+                let (x1, x2) = ordered(n[0], n[1])
+                tag = PointTag(shape: .underline, x: x1, y: n[2], x2: x2, y2: n[2], label: label)
+            }
         case "arrow":
             guard n.count >= 4 else { return nil }
             tag = PointTag(shape: .arrow, x: n[0], y: n[1], x2: n[2], y2: n[3], label: label)

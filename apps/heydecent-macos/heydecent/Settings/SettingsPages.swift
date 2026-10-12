@@ -838,6 +838,17 @@ struct CursorPage: View {
             HStack(spacing: 10) {
                 Button(app.customCursorImage == nil ? "Upload an image" : "Replace image") { upload() }
                     .buttonStyle(WhitePillButtonStyle(height: 28, fontSize: 12.5, horizontalPadding: 14))
+                if app.customCursorImage != nil {
+                    Button {
+                        CustomCursor.remove()
+                        app.customCursorImage = nil
+                        if app.cursorStyle == .custom { app.cursorStyle = .classic }
+                    } label: {
+                        Label("Remove", systemImage: "trash")
+                    }
+                    .buttonStyle(DarkCapsuleButtonStyle(height: 28, fontSize: 12.5, horizontalPadding: 12, foreground: Theme.cursorRed, fill: Color.white.opacity(0.08)))
+                    .help("Remove your cursor image")
+                }
                 Text(uploadFailed ? "Couldn't read that image. Try a PNG." : "PNG with a transparent background works best. It's shrunk to fit.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(uploadFailed ? Theme.cursorRed : Color.white.opacity(0.45))
@@ -1005,7 +1016,7 @@ struct AgentsPage: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Use Folder"
-        if panel.runModal() == .OK, let url = panel.url {
+        if panel.runAboveHeyDecent() == .OK, let url = panel.url {
             app.agentFolder = url.lastPathComponent
         }
     }

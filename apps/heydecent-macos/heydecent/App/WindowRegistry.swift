@@ -391,3 +391,14 @@ final class WindowRegistry {
         }
     }
 }
+
+extension NSOpenPanel {
+    /// Runs the picker above HeyDecent's floating panels (Settings, the notch, the cursor overlay),
+    /// which otherwise sit on top of it and swallow the clicks.
+    @MainActor
+    func runAboveHeyDecent() -> NSApplication.ModalResponse {
+        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 5)
+        NSApp.activate(ignoringOtherApps: true)
+        return runModal()
+    }
+}

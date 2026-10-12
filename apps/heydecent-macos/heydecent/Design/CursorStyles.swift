@@ -114,6 +114,8 @@ enum CustomCursor {
 
     static func load() -> NSImage? { NSImage(contentsOf: fileURL) }
 
+    static func remove() { try? FileManager.default.removeItem(at: fileURL) }
+
     enum PickResult { case picked(NSImage), cancelled, unreadable }
 
     /// Asks for an image, saves a copy no bigger than 128 px.
@@ -123,7 +125,7 @@ enum CustomCursor {
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .gif]
         panel.allowsMultipleSelection = false
         panel.message = "Pick an image for your cursor. PNGs with a transparent background look best."
-        guard panel.runModal() == .OK, let url = panel.url else { return .cancelled }
+        guard panel.runAboveHeyDecent() == .OK, let url = panel.url else { return .cancelled }
         guard let source = NSImage(contentsOf: url),
               let cg = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return .unreadable }
         let side = 128.0

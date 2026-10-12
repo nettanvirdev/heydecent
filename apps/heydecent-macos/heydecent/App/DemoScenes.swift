@@ -23,6 +23,15 @@ enum DemoScenes {
                 Brain.shared.ask(text, speakAloud: true)
             }
         }
+        // QA: open the cursor image picker over Settings, to check it comes up in front: `-pickCursor`.
+        if args.contains("-pickCursor") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if case .picked(let image) = CustomCursor.pick() {
+                    AppState.shared.customCursorImage = image
+                    AppState.shared.cursorStyle = .custom
+                }
+            }
+        }
         // QA: switch settings section after launch, like clicking the sidebar: `-thenSection microphone`.
         if let i = args.firstIndex(of: "-thenSection"), i + 1 < args.count, let section = SettingsSection(rawValue: args[i + 1]) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { AppState.shared.homeRoute = .settings(section) }

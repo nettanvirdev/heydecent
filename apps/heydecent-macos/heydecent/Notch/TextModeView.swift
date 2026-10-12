@@ -41,7 +41,7 @@ struct TextModeView: View {
                 Button {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = false
-                    if panel.runModal() == .OK, let url = panel.url {
+                    if panel.runAboveHeyDecent() == .OK, let url = panel.url {
                         app.textInput += (app.textInput.isEmpty ? "" : " ") + "[\(url.lastPathComponent)]"
                     }
                     focused = true

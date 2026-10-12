@@ -80,8 +80,12 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             case .disabled: body["thinking"] = ["type": "disabled"]
             case .betweenTools: body["thinking"] = ["type": "between_tools"]
             }
-            if request.forceTool, !request.tools.isEmpty, config.thinking != .betweenTools {
-                body["tool_choice"] = ["type": "any"]
+            if config.thinking != .betweenTools, !request.tools.isEmpty {
+                if let name = request.forceToolName, request.tools.contains(where: { $0.qualifiedName == name }) {
+                    body["tool_choice"] = ["type": "tool", "name": name]
+                } else if request.forceTool {
+                    body["tool_choice"] = ["type": "any"]
+                }
             }
             body["output_config"] = ["effort": config.effort]
             if config.serverFallback {

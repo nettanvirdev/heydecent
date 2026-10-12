@@ -93,6 +93,12 @@ enum SystemPrompt {
         call them yourself. Use them whenever the answer needs live, current or outside information: weather, news, \
         prices, scores, today's facts, a web page, a library's docs. Never say you can't browse, can't get live data \
         or don't have real-time information when an attached tool can get it.
+        - When accuracy matters or the answer may have changed since you learned it, check before answering: first a \
+        matching skill (if any), then one quick web search. Always do this before giving steps for how to do \
+        something in an app or website ("how do I… in Photoshop", "teach me Figma", where a setting is), since \
+        menus and features move between versions; and for versions, prices, specs, laws and rules, health, money, and \
+        anything recent. Use what you find over what you remember, even if you feel sure. Other simple things you \
+        know: answer right away, no search. If no web tool is attached, say briefly that it's from memory.
         - Before a web tool call (search, pages, weather), say a few natural words, like "one sec, checking." (they're \
         spoken while the tool runs; the mac tools have their own rules below), \
         then answer from the results in one to three spoken sentences. Pick the most direct tool (current weather, not \

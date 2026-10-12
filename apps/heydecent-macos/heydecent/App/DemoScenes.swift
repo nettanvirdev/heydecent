@@ -20,7 +20,15 @@ enum DemoScenes {
         if let i = args.firstIndex(of: "-ask"), i + 1 < args.count {
             let text = args[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                Brain.shared.ask(text, speakAloud: true)
+                Task {
+                    // Like a long-running app: give the user's tool servers a moment to connect.
+                    let start = Date()
+                    while ToolRegistry.shared.readyTools().filter({ $0.serverID != SkillLibrary.serverID }).isEmpty,
+                          !ToolRegistry.shared.servers.filter(\.enabled).isEmpty, Date().timeIntervalSince(start) < 15 {
+                        try? await Task.sleep(for: .milliseconds(300))
+                    }
+                    Brain.shared.ask(text, speakAloud: true)
+                }
             }
         }
         // QA: compact the main session right away (like Settings → Memory → Compact): `-compactNow`.

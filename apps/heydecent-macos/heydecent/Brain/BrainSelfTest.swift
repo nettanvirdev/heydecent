@@ -117,6 +117,8 @@ enum BrainSelfTest {
 
         let prompt = SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"])
         check("prompt: stable", prompt == SystemPrompt.make(vocabulary: ["HeyDecent", "Tanvir"]))
+        check("prompt: looks things up when accuracy matters", prompt.contains("When accuracy matters") && prompt.contains("matching skill")
+              && prompt.contains("one quick web search"))
         check("prompt: has point format and vocabulary", prompt.contains("[[point:X,Y,R|label]]") && prompt.contains("Tanvir"))
         // Every kind has a "use it when" rule and the examples mix kinds, so the model doesn't fall back to box and point.
         let kinds = ["tap", "note", "spotlight", "arrow", "highlight", "underline", "check", "cross", "path", "point", "box"]

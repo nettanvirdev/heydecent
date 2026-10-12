@@ -49,6 +49,11 @@ enum ControlSelfTest {
         check("asks for action: questions aren't", !Brain.asksForAction("what's playing?") && !Brain.asksForAction("how do I change my name")
               && !Brain.asksForAction("why is it slow"))
 
+        check("lookup: how-to and time-sensitive questions", Brain.needsLookup("how do I remove a background in photoshop?")
+              && Brain.needsLookup("teach me figma") && Brain.needsLookup("what's the latest version of xcode") && Brain.needsLookup("price of an iphone 17"))
+        check("lookup: screen questions and chat don't", !Brain.needsLookup("how do I close this?") && !Brain.needsLookup("what's on my screen")
+              && !Brain.needsLookup("tell me a joke") && !Brain.needsLookup("how do I fix the error here"))
+
         // Apps.
         let safari = ComputerControl.findApp("safari")
         check("apps: finds Safari", safari?.lastPathComponent == "Safari.app", safari?.path ?? "nil")

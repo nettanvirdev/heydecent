@@ -339,6 +339,12 @@ final class Brain {
             // The user's connected tools, for quick lookups inside this answer, and the Mac itself.
             tools: ToolRegistry.shared.readyTools() + (canControl ? control.tools : [])
         )
+        mark("tools offered: \(request.tools.count)")
+        // How-to for an app, or something that changes (versions, prices): search before answering.
+        if Self.needsLookup(text), let search = Self.searchTool(in: request.tools) {
+            request.forceToolName = search.qualifiedName
+            mark("looking it up first with \(search.qualifiedName)")
+        }
         if canControl { mark("mac tools on") } else if ControlSettings.mode != .off {
             mark("mac tools off: \(!AXIsProcessTrusted() ? "no Accessibility" : shot == nil ? "no screenshot" : "screen can't be drawn on")")
         }
@@ -428,6 +434,10 @@ final class Brain {
             }
         }
 
+        // A forced lookup can't say anything before it searches: say it for it, so there's no silence.
+        if request.forceToolName != nil {
+            speak(ReplySegment(display: "one sec, checking.", spoken: "one sec, checking."))
+        }
         do {
             // Stream the answer; when it asks for tools, run them and continue the same answer.
             var round = 0
@@ -489,6 +499,7 @@ final class Brain {
                     continue
                 }
                 request.forceTool = false
+                request.forceToolName = nil
                 guard stop == "tool_use", !toolUses.isEmpty, let content, round < rounds else { break }
                 round += 1
                 // Say what's been written so far ("one sec, checking…") while the tools run; but words that only
@@ -968,6 +979,22 @@ extension Brain {
             }
         }
         return HTTP.jsonData(results)
+    }
+
+    /// Questions whose answer goes out of date: how to do things in apps and websites, latest versions, prices.
+    /// Not questions about what's on screen ("how do I close this?").
+    static func needsLookup(_ text: String) -> Bool {
+        let t = " " + text.lowercased() + " "
+        let onScreen = [" this ", " this?", " here ", " here?", " that ", " my screen", " on screen", " these "]
+        if onScreen.contains(where: t.contains) { return false }
+        return t.range(of: #"\b(how (do|can|should) i|how to|teach me|show me how|walk me through|tutorial|where('s| is) the .* (setting|option|menu)|latest|newest|current version|what version|price of|how much (is|does|are)|release date|is it out)\b"#,
+                       options: .regularExpression) != nil
+    }
+
+    /// The user's web search tool, if one is attached (Tavily, Firecrawl, Exa…).
+    static func searchTool(in tools: [AgentTool]) -> AgentTool? {
+        let candidates = tools.filter { $0.name.lowercased().contains("search") && !$0.qualifiedName.hasPrefix("mac__") && $0.serverID != SkillLibrary.serverID }
+        return candidates.first { $0.name.lowercased().contains("web") } ?? candidates.first
     }
 
     /// The user is telling it to do something on the Mac ("skip to the next song", "can you open Finder").

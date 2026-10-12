@@ -93,6 +93,8 @@ nonisolated struct LLMRequest: Sendable {
     var tools: [AgentTool] = []
     /// This round must call one of the tools (ignored when the model is thinking, which doesn't allow it).
     var forceTool = false
+    /// This round must call this one tool (same thinking caveat).
+    var forceToolName: String?
 }
 
 nonisolated enum LLMEvent: Sendable {

@@ -46,6 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DemoScenes.applyLaunchArguments()
     }
 
+    /// macOS quits the app after Screen Recording is allowed, and doesn't always reopen it.
+    /// A detached shell waits for this process to exit, then opens the app again.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard AppState.shared.relaunchOnQuit else { return }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? task.run()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         let app = AppState.shared
         if app.phase == .main { app.openHome(agentID: app.firstUnreadOrSuggestions) }

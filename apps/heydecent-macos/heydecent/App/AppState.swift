@@ -247,6 +247,10 @@ final class AppState {
     // MARK: - Lifecycle
 
     private static let completedKey = "onboardingCompleted"
+    /// Which notch setup card to come back to if the app quits mid-setup (Screen Recording makes macOS
+    /// quit and reopen the app). Permission raw value, or `allSetSpot`.
+    private static let resumeKey = "setup.resumeAt"
+    private static let allSetSpot = 99
 
     private func loadSettings() {
         let d = UserDefaults.standard
@@ -268,16 +272,57 @@ final class AppState {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-resetOnboarding") {
             UserDefaults.standard.removeObject(forKey: Self.completedKey)
+            UserDefaults.standard.removeObject(forKey: Self.resumeKey)
         }
         if UserDefaults.standard.bool(forKey: Self.completedKey) {
             enterMain(openHome: false)
+        } else if UserDefaults.standard.object(forKey: Self.resumeKey) != nil {
+            resumeSetup(at: UserDefaults.standard.integer(forKey: Self.resumeKey))
         } else {
             beginOnboarding()
         }
     }
 
+    /// Back on the notch card setup stopped at. Steps already allowed are skipped.
+    private func resumeSetup(at spot: Int) {
+        phase = .notchSetup
+        var card: NotchCard = .allSet
+        if spot != Self.allSetSpot, var step = PermissionStep(rawValue: spot) {
+            while isAllowed(step), let next = PermissionStep(rawValue: step.rawValue + 1) { step = next }
+            card = isAllowed(step) ? .allSet : .permission(step)
+        }
+        for step in PermissionStep.allCases where isAllowed(step) { permissionGranted.insert(step) }
+        after(0.6) { [self] in
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { notchMode = .card(card) }
+            saveSetupSpot(card)
+        }
+    }
+
+    private func isAllowed(_ step: PermissionStep) -> Bool {
+        switch step {
+        case .microphone: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        case .accessibility: AXIsProcessTrusted()
+        case .screen: CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    private func saveSetupSpot(_ card: NotchCard?) {
+        let d = UserDefaults.standard
+        switch card {
+        case .permission(let step): d.set(step.rawValue, forKey: Self.resumeKey)
+        case .allSet: d.set(Self.allSetSpot, forKey: Self.resumeKey)
+        default: d.removeObject(forKey: Self.resumeKey)
+        }
+    }
+
+    /// True while macOS may quit HeyDecent to apply Screen Recording; the app reopens itself then.
+    var relaunchOnQuit: Bool {
+        phase == .notchSetup && notchMode == .card(.permission(.screen)) && permissionOpened.contains(.screen)
+    }
+
     func beginOnboarding() {
         generation += 1
+        saveSetupSpot(nil)
         phase = .onboarding
         onboardingStep = .welcome
         onboardingFlyAway = false
@@ -318,6 +363,7 @@ final class AppState {
         withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
             notchMode = .card(.permission(.microphone))
         }
+        saveSetupSpot(.permission(.microphone))
     }
 
     func permissionAction(_ step: PermissionStep) {
@@ -357,6 +403,20 @@ final class AppState {
             } else {
                 _ = CGRequestScreenCaptureAccess()
                 SystemSettings.open(.screenRecording)
+                pollScreen(generation: generation)
+            }
+        }
+    }
+
+    /// Moves on by itself if macOS applies Screen Recording without a relaunch.
+    private func pollScreen(generation gen: Int) {
+        after(1.0) { [self] in
+            guard gen == generation, notchMode == .card(.permission(.screen)) else { return }
+            if CGPreflightScreenCaptureAccess() {
+                permissionGranted.insert(.screen)
+                advancePermission(from: .screen)
+            } else {
+                pollScreen(generation: gen)
             }
         }
     }
@@ -382,17 +442,14 @@ final class AppState {
             showAccessibilityHelper = false
             WindowRegistry.shared.hideAccessibilityHelper()
         }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
-            if let next = PermissionStep(rawValue: step.rawValue + 1) {
-                notchMode = .card(.permission(next))
-            } else {
-                notchMode = .card(.allSet)
-            }
-        }
+        let card: NotchCard = PermissionStep(rawValue: step.rawValue + 1).map { .permission($0) } ?? .allSet
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { notchMode = .card(card) }
+        saveSetupSpot(card)
     }
 
     /// "Meet HeyDecent" on the All set card: straight into the hands-on tour.
     func meet() {
+        saveSetupSpot(nil)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { notchMode = .idle }
         if Features.buddies {
             spawnAgent("shippy")

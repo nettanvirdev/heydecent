@@ -9,7 +9,7 @@ enum DemoScenes {
         "welcome", "hello",
         "live", "perm-mic", "perm-ax", "perm-screen", "allset",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
-        "main", "chat", "marks", "marks2", "crowd", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
+        "main", "chat", "agent-session", "agent-new", "marks", "marks2", "crowd", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
         "home", "chat", "preview", "profile", "shippy",
         "upgrade", "newbuddy", "editcharacter", "shortcuts-popover",
     ] + SettingsSection.allCases.map { "settings-\($0.rawValue)" }
@@ -156,6 +156,10 @@ enum DemoScenes {
         case "speaking": main(); app.speak("(^_^)v hold control + option and i'll help you with anything")
         case "textmode": main(); app.openTextMode()
         case "chat": main(); app.openChat()
+        case "agent-session":
+            main()
+            if let latest = SessionStore.shared.temporary.first { app.openSession(latest.id) } else { app.openChat() }
+        case "agent-new": main(); app.openChat(); app.modal = .newAgentTask
         case "peek": main(); app.openPeek()
         case "toast": main(); app.showToast("research-buddy")
         case "draw-buddies":

@@ -80,7 +80,7 @@ struct AgentSessionRow: View {
                         if running {
                             Text("Working…")
                         } else {
-                            Text(session.finishedAt ?? session.updated, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                            Text(min(session.finishedAt ?? session.updated, Date()), format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                         }
                     }
                     .font(.system(size: 11))

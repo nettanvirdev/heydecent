@@ -24,6 +24,8 @@ nonisolated struct AgentTool: Sendable, Identifiable, Hashable {
 nonisolated struct ToolCallResult: Sendable, Equatable {
     var text: String
     var isError: Bool
+    /// A JPEG to show the model with the text (the Mac tools' fresh screenshot).
+    var image: Data? = nil
 
     static func error(_ message: String) -> ToolCallResult { ToolCallResult(text: message, isError: true) }
 }

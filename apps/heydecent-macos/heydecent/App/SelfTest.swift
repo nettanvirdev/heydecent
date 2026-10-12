@@ -15,6 +15,7 @@ enum SelfTest {
         case "tools": return await ToolsSelfTest.run()
         case "agents": return await AgentSelfTest.run()
         case "agents-live": return await AgentSelfTest.live()
+        case "control": return await ControlSelfTest.run()
         case "stt-bench": return await SpeechBench.run()
         case "all":
             let a = await ProviderSelfTest.run()
@@ -22,7 +23,8 @@ enum SelfTest {
             let c = await BrainSelfTest.run()
             let d = await ToolsSelfTest.run()
             let e = await AgentSelfTest.run()
-            return a && b && c && d && e
+            let f = await ControlSelfTest.run()
+            return a && b && c && d && e && f
         default:
             print("unknown suite \(suite)")
             return false

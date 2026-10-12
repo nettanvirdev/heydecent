@@ -17,6 +17,12 @@ struct CursorOverlayView: View {
                     .transition(.opacity)
             }
 
+            if let pulse = cursor.clickPulse {
+                ClickPulse(color: app.cursorColor.color)
+                    .id(pulse.id)
+                    .position(pulse.point)
+            }
+
             if !app.hideCursor, app.phase != .onboarding {
                 CompanionCursor(mode: cursor.mode, color: app.cursorColor.color, style: app.cursorStyle,
                                 scale: app.cursorSize.scale, custom: app.customCursorImage)
@@ -374,6 +380,24 @@ private struct NoteCard: View {
                 .position(x: x, y: y)
                 .animation(.spring(response: 0.35, dampingFraction: 0.75), value: shown)
         }
+    }
+}
+
+/// Decent clicked here: one ring that grows and fades.
+private struct ClickPulse: View {
+    let color: Color
+    @State private var grown = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color, lineWidth: 3)
+                .frame(width: grown ? 54 : 12, height: grown ? 54 : 12)
+                .opacity(grown ? 0 : 1)
+            Circle().fill(color).frame(width: 10, height: 10)
+                .opacity(grown ? 0 : 0.9)
+        }
+        .shadow(color: color.opacity(0.8), radius: 6)
+        .onAppear { withAnimation(.easeOut(duration: 0.6)) { grown = true } }
     }
 }
 

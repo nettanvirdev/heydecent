@@ -316,6 +316,35 @@ final class CursorModel {
         }
     }
 
+    // MARK: Acting (clicking and typing for the user)
+
+    /// Where Decent just clicked: a ring that grows and fades.
+    var clickPulse: (point: CGPoint, id: Int)?
+    private var pulseCount = 0
+
+    /// Flies over to where Decent is about to act (overlay-local points).
+    func act(at point: CGPoint) {
+        mode = .pointer
+        returning = false
+        flightTarget = CGPoint(x: point.x + 6, y: point.y + 8)
+    }
+
+    func pulse(at point: CGPoint) {
+        pulseCount += 1
+        let id = pulseCount
+        clickPulse = (point, id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [self] in
+            if clickPulse?.id == id { clickPulse = nil }
+        }
+    }
+
+    /// Done acting: back to following the pointer (unless it's off drawing).
+    func endActing() {
+        guard flightTarget != nil, drawQueueFreeAt <= ProcessInfo.processInfo.systemUptime else { return }
+        flightTarget = nil
+        returning = true
+    }
+
     func clearAnnotation() {
         if flightTarget != nil { returning = true }
         flightTarget = nil

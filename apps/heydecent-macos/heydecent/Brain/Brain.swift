@@ -313,8 +313,12 @@ final class Brain {
         let memory = SystemPrompt.memory(summary: store.main.summary)
         let brain = settings.brain
         let model = settings.brainModel
+        let control = ComputerControl.shared
+        control.beginTurn(userText: text, shot: shot)
+        let canControl = control.available && shot?.canPoint == true
         let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3,
-                                           agentTools: ToolRegistry.shared.summary, agentRuns: AgentRunner.shared.contextLines())
+                                           agentTools: ToolRegistry.shared.summary, agentRuns: AgentRunner.shared.contextLines(),
+                                           control: canControl ? control.contextLine ?? "" : nil)
         var parts: [LLMPart] = []
         if let shot, model.supportsImages {
             parts.append(.image(shot.jpeg, mediaType: "image/jpeg"))
@@ -329,9 +333,12 @@ final class Brain {
             maxTokens: mode == .voice ? 1000 : 1600,
             memory: memory,
             cacheThrough: history.isEmpty ? nil : history.count - 1,
-            // The user's connected tools, for quick lookups inside this answer.
-            tools: ToolRegistry.shared.readyTools()
+            // The user's connected tools, for quick lookups inside this answer, and the Mac itself.
+            tools: ToolRegistry.shared.readyTools() + (canControl ? control.tools : [])
         )
+        if canControl { mark("mac tools on") } else if ControlSettings.mode != .off {
+            mark("mac tools off: \(!AXIsProcessTrusted() ? "no Accessibility" : shot == nil ? "no screenshot" : "screen can't be drawn on")")
+        }
         store.appendToMain(ChatEntry(role: .user, text: text, wire: context + "\n\n" + text, via: mode == .voice ? "voice" : "text"))
         recordingTurn = true
         defer { recordingTurn = false; store.streamingReply = nil }
@@ -393,6 +400,7 @@ final class Brain {
         do {
             // Stream the answer; when it asks for tools, run them and continue the same answer.
             var round = 0
+            var usedMac = false
             while true {
                 var toolUses: [(id: String, name: String, input: Data)] = []
                 var content: Data?
@@ -411,7 +419,10 @@ final class Brain {
                         if round == 0, let inputTokens { store.updateMain { $0.lastPromptTokens = inputTokens } }
                     }
                 }
-                guard stop == "tool_use", !toolUses.isEmpty, let content, round < Self.maxToolRounds else { break }
+                usedMac = usedMac || toolUses.contains { $0.name.hasPrefix("mac__") }
+                // Acting on the Mac takes a round per step.
+                let rounds = usedMac ? ControlSettings.maxSteps + 2 : Self.maxToolRounds
+                guard stop == "tool_use", !toolUses.isEmpty, let content, round < rounds else { break }
                 round += 1
                 // Say what's been written so far ("one sec, checking…") while the tools run.
                 handle(parser.finish())
@@ -421,6 +432,8 @@ final class Brain {
                 let results = await Self.runTools(toolUses, available: request.tools)
                 guard gen == turnGeneration, !Task.isCancelled else { return }
                 mark("tool results")
+                // Drawings from here on are on the screen as it is now.
+                if usedMac, let fresh = control.shot { markShot = fresh }
                 request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
                 request.messages.append(LLMMessage(role: .user, parts: [.blocks(results)]))
                 handle(parser.feed(" "))
@@ -845,8 +858,14 @@ extension Brain {
     static func runTools(_ uses: [(id: String, name: String, input: Data)], available: [AgentTool]) async -> Data {
         let registry = ToolRegistry.shared
         var results: [[String: Any]] = []
+        // Mac actions one after another, in the order asked (each looks at what the last one did).
+        var macResults: [Int: ToolCallResult] = [:]
+        for (index, use) in uses.enumerated() where use.name.hasPrefix("mac__") {
+            guard !Task.isCancelled else { break }
+            macResults[index] = await ComputerControl.shared.run(name: use.name, input: use.input)
+        }
         await withTaskGroup(of: (Int, ToolCallResult).self) { group in
-            for (index, use) in uses.enumerated() {
+            for (index, use) in uses.enumerated() where !use.name.hasPrefix("mac__") {
                 let tool = available.first { $0.qualifiedName == use.name }
                 group.addTask {
                     guard let tool else { return (index, .error("There's no tool called \(use.name).")) }
@@ -854,12 +873,19 @@ extension Brain {
                     return (index, result ?? .error("\(tool.name) took too long to answer."))
                 }
             }
-            var byIndex: [Int: ToolCallResult] = [:]
+            var byIndex = macResults
             for await (index, result) in group { byIndex[index] = result }
             for (index, use) in uses.enumerated() {
                 let result = byIndex[index] ?? .error("No result.")
                 // Voice answers only need the gist; keep the follow-up request small and fast.
-                var block: [String: Any] = ["type": "tool_result", "tool_use_id": use.id, "content": String(result.text.prefix(12_000))]
+                let text = String(result.text.prefix(12_000))
+                var block: [String: Any] = ["type": "tool_result", "tool_use_id": use.id, "content": text]
+                if let image = result.image {
+                    block["content"] = [
+                        ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image.base64EncodedString()]],
+                        ["type": "text", "text": text],
+                    ]
+                }
                 if result.isError { block["is_error"] = true }
                 results.append(block)
             }

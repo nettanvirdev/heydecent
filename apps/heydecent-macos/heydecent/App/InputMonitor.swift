@@ -28,12 +28,19 @@ final class InputMonitor {
             MainActor.assumeIsolated { InputMonitor.shared.handle(event) }
         }
         localKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { InputMonitor.shared.keyPressedSinceControl = true }
+            MainActor.assumeIsolated { InputMonitor.shared.keyDown(event) }
             return event
         }
-        globalKeys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { _ in
-            MainActor.assumeIsolated { InputMonitor.shared.keyPressedSinceControl = true }
+        globalKeys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { InputMonitor.shared.keyDown(event) }
         }
+    }
+
+    private func keyDown(_ event: NSEvent) {
+        keyPressedSinceControl = true
+        // Esc stops Decent while it's clicking and typing (but not its own key presses).
+        let control = ComputerControl.shared
+        if event.keyCode == 53, control.isActing, !control.postingKeys { control.stopByUser() }
     }
 
     // Dictation chord state.

@@ -277,6 +277,9 @@ final class WindowRegistry {
         CGPoint(x: p.x - screenFrame.minX, y: screenFrame.maxY - p.y)
     }
 
+    /// A global AppKit point in the cursor overlay's coordinates (top-left origin).
+    func overlayLocal(_ p: CGPoint) -> CGPoint { toOverlay(p) }
+
     private func notchHitRectGlobal() -> NSRect {
         let r = NotchLayout.hitRect(AppState.shared, metrics)
         let f = notchPanel.frame

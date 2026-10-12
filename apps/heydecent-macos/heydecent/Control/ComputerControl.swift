@@ -429,7 +429,14 @@ final class ComputerControl {
             let result = await AppleScriptRunner.run(script)
             if result.ok {
                 if action == "now_playing" { return .done(Self.nowPlaying(app: app, result.output)) }
-                return .done("\(app): \(action.replacingOccurrences(of: "_", with: " "))\(value.map { " \($0)" } ?? "") done.")
+                var done = "\(app): \(action.replacingOccurrences(of: "_", with: " "))\(value.map { " \($0)" } ?? "") done."
+                // What it's doing now (next track starts playing even after a pause): only say what's true.
+                try? await Task.sleep(for: .milliseconds(250))
+                if let check = MusicApps.script(app: app, action: "now_playing", value: nil) {
+                    let state = await AppleScriptRunner.run(check, timeout: 4)
+                    if state.ok { done += " Now: " + Self.nowPlaying(app: app, state.output) }
+                }
+                return .done(done)
             }
             if AppleScriptRunner.isPermissionError(result.error) { return Self.scriptOutcome(result, app: app) }
             // Fall through to the media keys.

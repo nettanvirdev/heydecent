@@ -458,6 +458,23 @@ final class Brain {
                 // Acting on the Mac takes a round per step.
                 let rounds = usedMac || nudges > 0 ? ControlSettings.maxSteps + 2 : Self.maxToolRounds
                 // Said "I'll search for it next" and stopped: have it actually do that (twice at most).
+                // Asked to do something and answered without a single tool call ("skipped."): that's a claim, not an
+                // action. Drop it unsaid and make this round act.
+                if stop == "end_turn", canControl, round == 0, nudges < 1, let content, Self.asksForAction(text) {
+                    nudges += 1
+                    round += 1
+                    handle(parser.finish())
+                    if !held.isEmpty {
+                        mark("dropped unbacked claim: \(held.map(\.display).joined(separator: " "))")
+                        droppedRaw.append(roundRawStart..<parser.raw.count)
+                        held = []
+                    }
+                    request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
+                    request.messages.append(LLMMessage(role: .user, parts: [.text("(Nothing has been done yet: no tool was called. Do it now with the tools, then say the result in a few words.)")]))
+                    request.forceTool = true
+                    handle(parser.feed(" "))
+                    continue
+                }
                 // This round has to act (a plain "keep going" just gets more talk).
                 if stop == "end_turn", canControl, nudges < 1, round < rounds, let content, Self.promisesMore(roundText) {
                     nudges += 1
@@ -951,6 +968,13 @@ extension Brain {
             }
         }
         return HTTP.jsonData(results)
+    }
+
+    /// The user is telling it to do something on the Mac ("skip to the next song", "can you open Finder").
+    static func asksForAction(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.range(of: #"^(hey |ok |okay |so |now |please |can you |could you |would you |just |and )*(play|pause|stop|resume|skip|next|previous|go back|turn (up|down|on|off)|mute|unmute|open|close|click|press|type|scroll|launch|start|switch|run|set|change|put on|shuffle)\b"#,
+                       options: .regularExpression) != nil
     }
 
     /// For the next turn: what the last answer did on the Mac, so a changed screen isn't mistaken for a mistake.

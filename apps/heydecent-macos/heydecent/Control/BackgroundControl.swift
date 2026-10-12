@@ -54,7 +54,7 @@ enum AppleScriptRunner {
             while process.isRunning, Date() < deadline { usleep(50_000) }
             if process.isRunning {
                 process.terminate()
-                return Result(output: "", error: "It took longer than \(Int(timeout)) seconds, so it was stopped.", ok: false)
+                return Result(output: "", error: "It took longer than \(Int(timeout)) seconds, so it was stopped. The first time, macOS asks the user to allow \(Brand.name) to control the app; if that's showing, ask them to click Allow and try again.", ok: false)
             }
             let output = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             let error = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""

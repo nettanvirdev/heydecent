@@ -18,7 +18,8 @@ struct CursorOverlayView: View {
             }
 
             if !app.hideCursor, app.phase != .onboarding {
-                CompanionCursor(mode: cursor.mode, color: app.cursorColor.color)
+                CompanionCursor(mode: cursor.mode, color: app.cursorColor.color, style: app.cursorStyle,
+                                scale: app.cursorSize.scale, custom: app.customCursorImage)
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
                     .opacity(cursor.overNotch ? 0 : 1)
 
@@ -45,15 +46,15 @@ struct CursorOverlayView: View {
 struct CompanionCursor: View {
     let mode: CursorMode
     let color: Color
+    var style: CursorStyle = .classic
+    var scale: CGFloat = 1
+    var custom: NSImage?
 
     var body: some View {
         ZStack {
             switch mode {
             case .pointer:
-                PointerTriangle(cornerRadius: 2.5)
-                    .fill(color)
-                    .frame(width: 14, height: 16)
-                    .shadow(color: color.opacity(0.75), radius: 5)
+                CursorGlyph(style: style, color: color, scale: scale, custom: custom)
                     .transition(.scale.combined(with: .opacity))
             // The wave stays on while the brain thinks, until the reply starts.
             case .listening, .thinking:
@@ -68,6 +69,7 @@ struct CompanionCursor: View {
                     .frame(height: 16)
                     .shadow(color: color.opacity(0.7), radius: 4)
                 }
+                .scaleEffect(scale)
                 .transition(.scale.combined(with: .opacity))
             }
         }

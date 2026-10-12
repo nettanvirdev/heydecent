@@ -823,33 +823,108 @@ struct ShortcutsPage: View {
 
 struct CursorPage: View {
     @Bindable private var app = AppState.shared
+    @State private var uploadFailed = false
 
     var body: some View {
         PageHeader(title: "Cursor", subtitle: "The \(Brand.name) cursor that lives on your screen.")
+
+        SectionLabel(text: "Style").padding(.top, 8)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+            ForEach(CursorStyle.allCases) { style in
+                styleTile(style)
+            }
+        }
+        if app.cursorStyle == .custom || app.customCursorImage != nil {
+            HStack(spacing: 10) {
+                Button(app.customCursorImage == nil ? "Upload an image" : "Replace image") { upload() }
+                    .buttonStyle(WhitePillButtonStyle(height: 28, fontSize: 12.5, horizontalPadding: 14))
+                Text(uploadFailed ? "Couldn't read that image. Try a PNG." : "PNG with a transparent background works best. It's shrunk to fit.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(uploadFailed ? Theme.cursorRed : Color.white.opacity(0.45))
+            }
+            .padding(.leading, 4)
+        }
+
+        SectionLabel(text: "Size").padding(.top, 8)
+        HStack(spacing: 6) {
+            ForEach(CursorSize.allCases) { size in
+                let selected = app.cursorSize == size
+                Button { app.cursorSize = size } label: {
+                    Text(size.title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(selected ? Color.black : Theme.textSecondary)
+                        .frame(width: 70, height: 26)
+                        .background { if selected { CandyCapsule(outerRing: false) } else { Capsule().fill(Color.white.opacity(0.08)) } }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(8)
+        .background(GroupBackground(cornerRadius: 14))
+        .fixedSize()
+
         SectionLabel(text: "Color").padding(.top, 8)
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             ForEach(CursorColor.allCases) { color in
                 let selected = app.cursorColor == color
                 Button { app.cursorColor = color } label: {
-                    PointerTriangle(cornerRadius: 2.5)
-                        .fill(color.color)
-                        .frame(width: 24, height: 27)
-                        .shadow(color: color.color.opacity(0.6), radius: 6)
-                        .frame(width: 120, height: 120)
-                        .background(SelectionTileBackground(selected: selected, cornerRadius: 16))
-                        .overlay(alignment: .topTrailing) {
-                            if selected { CheckBadge(size: 20).padding(8) }
-                        }
+                    CursorGlyph(style: app.cursorStyle == .custom ? .classic : app.cursorStyle, color: color.color, scale: 1.2)
+                        .frame(width: 72, height: 56)
+                        .background(SelectionTileBackground(selected: selected, cornerRadius: 14))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
+        Footnote(text: app.cursorStyle == .custom ? "Your own image keeps its colors; the color is used for drawings and the listening wave." : "The color is also used for drawings and the listening wave.")
+
         SectionLabel(text: "Visibility").padding(.top, 8)
         SettingsGroup {
             SettingsRow(title: "Hide floating cursor", subtitle: "Hides the cursor and stops it from following you.") {
                 Toggle("", isOn: $app.hideCursor).toggleStyle(CandyToggleStyle())
             }
+        }
+    }
+
+    private func styleTile(_ style: CursorStyle) -> some View {
+        let selected = app.cursorStyle == style
+        return Button {
+            if style == .custom, app.customCursorImage == nil { upload() } else { app.cursorStyle = style }
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    if style == .custom, app.customCursorImage == nil {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.6))
+                    } else {
+                        CursorGlyph(style: style, color: app.cursorColor.color, scale: 1.25, custom: app.customCursorImage)
+                    }
+                }
+                .frame(height: 34)
+                Text(style.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 86)
+            .background(SelectionTileBackground(selected: selected, cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(style == .custom ? "Use any image as your cursor" : style.title)
+    }
+
+    private func upload() {
+        switch CustomCursor.pick() {
+        case .picked(let image):
+            app.customCursorImage = image
+            app.cursorStyle = .custom
+            uploadFailed = false
+        case .unreadable: uploadFailed = true
+        case .cancelled: break
         }
     }
 }

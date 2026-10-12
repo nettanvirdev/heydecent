@@ -167,6 +167,10 @@ final class AppState {
     var languageSearch = ""
     var cursorColor: CursorColor = .blue { didSet { UserDefaults.standard.set(cursorColor.rawValue, forKey: "settings.cursorColor") } }
     var hideCursor = false { didSet { UserDefaults.standard.set(hideCursor, forKey: "settings.hideCursor") } }
+    var cursorStyle: CursorStyle = .classic { didSet { UserDefaults.standard.set(cursorStyle.rawValue, forKey: "settings.cursorStyle") } }
+    var cursorSize: CursorSize = .small { didSet { UserDefaults.standard.set(cursorSize.rawValue, forKey: "settings.cursorSize") } }
+    /// The uploaded cursor image, if any.
+    var customCursorImage: NSImage? = CustomCursor.load()
     var agentFolder = "\(Brand.name) default"
     var autoApproveUsage = false
     var alwaysAllowComputerUse = false
@@ -259,6 +263,9 @@ final class AppState {
         voiceReplies = d.object(forKey: "settings.speakTypedReplies") as? Bool ?? true
         hideCursor = d.bool(forKey: "settings.hideCursor")
         if let c = d.string(forKey: "settings.cursorColor").flatMap(CursorColor.init(rawValue:)) { cursorColor = c }
+        if let s = d.string(forKey: "settings.cursorStyle").flatMap(CursorStyle.init(rawValue:)) { cursorStyle = s }
+        if let s = d.string(forKey: "settings.cursorSize").flatMap(CursorSize.init(rawValue:)) { cursorSize = s }
+        if cursorStyle == .custom, customCursorImage == nil { cursorStyle = .classic }
         if let raw = d.dictionary(forKey: "settings.shortcuts") as? [String: [String]] {
             var labels = AppState.defaultShortcutLabels
             for (k, v) in raw { if let id = ShortcutID(rawValue: k), !v.isEmpty { labels[id] = v } }

@@ -68,6 +68,8 @@ final class Brain {
     func start() {
         // The user's Shortcuts, so the brain knows what it can run.
         UserShortcuts.shared.refreshIfStale()
+        // The Mac's specs, read once now so asking about them is instant.
+        MacBasics.warmUp()
         // Connect the user's tool servers in the background so voice answers can use them.
         ToolRegistry.shared.connectIdle()
         let player = SpeechPlayer.shared
@@ -337,9 +339,20 @@ final class Brain {
             memory: memory,
             cacheThrough: history.isEmpty ? nil : history.count - 1,
             // The user's connected tools, for quick lookups inside this answer, and the Mac itself.
-            tools: ToolRegistry.shared.readyTools() + (canControl ? control.tools : [])
+            tools: ToolRegistry.shared.readyTools() + control.basicTools + (canControl ? control.tools : [])
         )
-        mark("tools offered: \(request.tools.count)")
+        // Lots of the user's tools: keep the rarely needed ones out of view until a tool search finds them,
+        // so the request stays small and fast. The search tool, skills and the Mac stay loaded.
+        let search = Self.searchTool(in: request.tools)
+        let optional = request.tools.filter {
+            !$0.qualifiedName.hasPrefix("mac__") && $0.serverID != SkillLibrary.serverID && $0.qualifiedName != search?.qualifiedName
+        }
+        if optional.count > Self.deferAbove {
+            // The servers this question is about stay fully loaded (no search step); only the rest wait.
+            let relevant = Self.relevantServers(for: text, among: optional)
+            request.deferredTools = Set(optional.filter { !relevant.contains($0.serverID) }.map(\.qualifiedName))
+        }
+        mark("tools offered: \(request.tools.count)\(request.deferredTools.isEmpty ? "" : ", \(request.deferredTools.count) on demand")")
         // How-to for an app, or something that changes (versions, prices): search before answering.
         if Self.needsLookup(text), let search = Self.searchTool(in: request.tools) {
             request.forceToolName = search.qualifiedName
@@ -505,8 +518,16 @@ final class Brain {
                 // Say what's been written so far ("one sec, checking…") while the tools run; but words that only
                 // announce instant Mac actions (music, scripts, shortcuts) are dropped: the result says it.
                 handle(parser.finish())
-                if holding {
-                    let instant = toolUses.allSatisfy { ["mac__media", "mac__applescript", "mac__shortcut", "skill__read"].contains($0.name) }
+                if holding, round > 1 {
+                    // Between tool calls ("got the location. now the weather."): quiet; only the answer is said.
+                    if !held.isEmpty {
+                        mark("dropped narration: \(held.map(\.display).joined(separator: " "))")
+                        droppedRaw.append(roundRawStart..<parser.raw.count)
+                        held = []
+                    }
+                } else if holding {
+                    let instant = toolUses.allSatisfy { ["mac__media", "mac__applescript", "mac__shortcut", "mac__info", "mac__apps", "mac__files",
+                                                         "mac__convert", "skill__read"].contains($0.name) }
                     if instant, !held.isEmpty {
                         mark("dropped announcement: \(held.map(\.display).joined(separator: " "))")
                         droppedRaw.append(roundRawStart..<parser.raw.count)
@@ -516,13 +537,17 @@ final class Brain {
                         flushHeld()
                     }
                 }
-                holding = false
+                // The next round's words wait too: more tool calls (narration) or the answer.
+                holding = true
                 mark("tools: \(toolUses.map(\.name).joined(separator: ", "))")
                 let cursor = CursorModel.shared
                 if !started { cursor.mode = .thinking }
                 let results = await Self.runTools(toolUses, available: request.tools)
                 guard gen == turnGeneration, !Task.isCancelled else { return }
                 mark("tool results")
+                if let errors = (try? JSONSerialization.jsonObject(with: results)) as? [[String: Any]] {
+                    for e in errors where e["is_error"] as? Bool == true { mark("tool error: \(String(describing: e["content"]).prefix(160))") }
+                }
                 // Drawings from here on are on the screen as it is now.
                 if usedMac, let fresh = control.shot { markShot = fresh }
                 request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
@@ -951,6 +976,11 @@ actor AsyncGate {
 extension Brain {
     /// Tool rounds allowed in one spoken answer.
     static let maxToolRounds = 3
+    /// More of the user's tools than this and the extra ones load on demand (tool search).
+    static var deferAbove: Int {
+        // QA: HD_DEFER_ABOVE=0 tries tool search with a small tool set.
+        ProcessInfo.processInfo.environment["HD_DEFER_ABOVE"].flatMap(Int.init) ?? 20
+    }
 
     /// Runs the brain's tool calls at once (each capped so a voice answer never hangs) and returns
     /// the `tool_result` blocks as JSON.
@@ -989,6 +1019,22 @@ extension Brain {
         if onScreen.contains(where: t.contains) { return false }
         return t.range(of: #"\b(how (do|can|should) i|how to|teach me|show me how|walk me through|tutorial|where('s| is) the .* (setting|option|menu)|latest|newest|current version|what version|price of|how much (is|does|are)|release date|is it out)\b"#,
                        options: .regularExpression) != nil
+    }
+
+    /// Servers whose name, tool names or descriptions share words with the question (best three), so a
+    /// weather question keeps the weather tools loaded.
+    static func relevantServers(for text: String, among tools: [AgentTool]) -> Set<UUID> {
+        let stop: Set<String> = ["the", "and", "for", "you", "can", "what", "how", "with", "this", "that", "from", "about", "please",
+                                 "right", "now", "today", "tell", "show", "get", "find", "want", "need", "like", "some", "into", "your"]
+        let words = Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 3 && !stop.contains($0) })
+        guard !words.isEmpty else { return [] }
+        var scores: [UUID: Int] = [:]
+        for tool in tools {
+            let hay = (tool.serverName + " " + tool.name + " " + tool.description).lowercased()
+            let hits = words.filter { hay.contains($0) }.count
+            if hits > 0 { scores[tool.serverID, default: 0] += hits }
+        }
+        return Set(scores.sorted { $0.value > $1.value }.prefix(3).map(\.key))
     }
 
     /// The user's web search tool, if one is attached (Tavily, Firecrawl, Exa…).

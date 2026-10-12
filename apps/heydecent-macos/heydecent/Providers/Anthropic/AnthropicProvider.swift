@@ -67,10 +67,17 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
         }
         if !system.isEmpty { body["system"] = system }
         if !request.tools.isEmpty {
-            body["tools"] = request.tools.map { tool -> [String: Any] in
+            var tools = request.tools.map { tool -> [String: Any] in
                 let schema = (try? JSONSerialization.jsonObject(with: tool.inputSchema)) as? [String: Any] ?? ["type": "object"]
-                return ["name": tool.qualifiedName, "description": String(tool.description.prefix(1000)), "input_schema": schema]
+                var entry: [String: Any] = ["name": tool.qualifiedName, "description": String(tool.description.prefix(1000)), "input_schema": schema]
+                if request.deferredTools.contains(tool.qualifiedName) { entry["defer_loading"] = true }
+                return entry
             }
+            // Deferred tools are found with the server-side tool search when needed.
+            if request.tools.contains(where: { request.deferredTools.contains($0.qualifiedName) }) {
+                tools.append(["type": "tool_search_tool_bm25_20251119", "name": "tool_search_tool_bm25"])
+            }
+            body["tools"] = tools
         }
         var betas: [String] = []
         // Unknown models get no thinking/effort fields (safest for anything not in the table).
@@ -214,9 +221,13 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
                     let text = texts[index] ?? ""
                     if text.isEmpty { return nil }
                     block["text"] = text
-                case "tool_use":
-                    let raw = inputs[index].flatMap { $0.isEmpty ? nil : $0 } ?? "{}"
-                    block["input"] = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) ?? [String: Any]()
+                case "tool_use", "server_tool_use":
+                    // (server_tool_use: the tool search's query, sent back as it was.)
+                    if let raw = inputs[index].flatMap({ $0.isEmpty ? nil : $0 }) {
+                        block["input"] = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) ?? [String: Any]()
+                    } else if block["input"] == nil {
+                        block["input"] = [String: Any]()
+                    }
                 case "thinking":
                     block["thinking"] = thinking[index] ?? (block["thinking"] as? String ?? "")
                     if let signature = signatures[index] { block["signature"] = signature }

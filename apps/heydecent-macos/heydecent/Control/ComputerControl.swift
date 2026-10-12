@@ -100,6 +100,9 @@ final class ComputerControl {
 
     var tools: [AgentTool] { available ? Self.toolList : [] }
 
+    /// Mac info, apps, files and converting: no Accessibility or screen needed, so they're on unless Control is off.
+    var basicTools: [AgentTool] { ControlSettings.mode != .off ? MacBasics.toolList : [] }
+
     func beginTurn(userText: String, shot: Screenshot?) {
         self.shot = shot
         elements = [:]
@@ -165,7 +168,7 @@ final class ComputerControl {
         }
         isActing = true
         defer { isActing = false }
-        if ["media", "applescript", "shortcut"].contains(action) {
+        if ["media", "applescript", "shortcut", "info", "apps", "files", "convert"].contains(action) {
             let result = await background(action, args)
             switch result {
             case .done(let m): steps += 1; log.append(m); return ToolCallResult(text: m, isError: false)
@@ -395,6 +398,17 @@ final class ComputerControl {
     private func background(_ action: String, _ args: [String: Any]) async -> Outcome {
         switch action {
         case "media": return await media(args)
+        case "info": return .done(await MacBasics.info())
+        case "apps": return .done(MacBasics.apps(args))
+        case "files":
+            let result = await MacBasics.files(args)
+            return result.ok ? .done(result.text) : .failed(result.text)
+        case "convert":
+            if let refusal = gate(what: "convert \((args["inputs"] as? [String])?.first ?? "the file")", flagged: false, words: []) {
+                return .refused(refusal)
+            }
+            let result = MacBasics.convert(args)
+            return result.ok ? .done(result.text) : .failed(result.text)
         case "applescript":
             guard let script = args["script"] as? String, !script.trimmingCharacters(in: .whitespaces).isEmpty else {
                 return .refused("No script given.")

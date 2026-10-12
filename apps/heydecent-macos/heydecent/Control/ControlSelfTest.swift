@@ -64,6 +64,7 @@ enum ControlSelfTest {
         let names = ComputerControl.toolList.map(\.qualifiedName)
         check("tools: all ten", Set(names) == ["mac__click", "mac__type", "mac__keys", "mac__scroll", "mac__drag", "mac__open_app", "mac__look",
                                                "mac__media", "mac__applescript", "mac__shortcut"], "\(names)")
+        check("tools: built-in Mac basics", MacBasics.toolList.map(\.qualifiedName) == ["mac__info", "mac__apps", "mac__files", "mac__convert"])
 
         // In the background.
         check("scripts: shell and other scripts are never run", AppleScriptRunner.forbidden("do shell script \"rm -rf ~\"") != nil

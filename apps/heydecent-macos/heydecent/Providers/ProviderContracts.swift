@@ -95,6 +95,9 @@ nonisolated struct LLMRequest: Sendable {
     var forceTool = false
     /// This round must call this one tool (same thinking caveat).
     var forceToolName: String?
+    /// Tools kept out of the model's view until it finds them with the provider's tool search
+    /// (for big tool sets: the request stays small, so answers stay fast).
+    var deferredTools: Set<String> = []
 }
 
 nonisolated enum LLMEvent: Sendable {

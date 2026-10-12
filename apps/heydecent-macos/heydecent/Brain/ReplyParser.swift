@@ -1,11 +1,24 @@
 import Foundation
 
-/// A place on screen the brain wants to point at, in screenshot pixels.
+/// Something the brain wants to draw on screen, in screenshot pixels. `[[kind:numbers|label|color]]`:
+///   point:X,Y,R  box:X1,Y1,X2,Y2  underline:X1,X2,Y  arrow:X1,Y1,X2,Y2  highlight:X1,Y1,X2,Y2
+///   cross:X,Y,R  check:X,Y,R  tap:X,Y  spotlight:X1,Y1,X2,Y2  note:X,Y|text  path:x1,y1,x2,y2,…
 nonisolated struct PointTag: Equatable, Sendable {
+    enum Shape: String, Sendable { case circle, box, underline, arrow, highlight, cross, check, tap, spotlight, note, path }
+    var shape: Shape = .circle
+    /// Circle: center. Box: top-left. Underline: start. Arrow: tail.
     var x: Double
     var y: Double
-    var radius: Double
+    /// Circle only.
+    var radius: Double = 40
+    /// Box: bottom-right. Underline: end. Arrow: tip.
+    var x2: Double = 0
+    var y2: Double = 0
     var label: String
+    /// Path only: x,y pairs.
+    var points: [Double] = []
+    /// Optional color name (red, green, yellow, blue, purple, orange, white).
+    var color: String?
 }
 
 /// One piece of a streamed reply, ready to show and speak.
@@ -133,17 +146,57 @@ nonisolated struct ReplyParser {
         return nil
     }
 
+    static let colors: Set<String> = ["red", "green", "yellow", "blue", "purple", "orange", "white", "pink"]
+
     static func parseTag(_ body: String) -> PointTag? {
-        // point:X,Y,R|label
         let trimmed = body.trimmingCharacters(in: .whitespaces)
-        guard trimmed.lowercased().hasPrefix("point:") else { return nil }
-        let rest = trimmed.dropFirst("point:".count)
-        let parts = rest.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-        let numbers = parts[0].split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
-        guard numbers.count >= 2, let x = numbers[0], let y = numbers[1] else { return nil }
-        let r = numbers.count >= 3 ? (numbers[2] ?? 40) : 40
-        let label = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
-        return PointTag(x: x, y: y, radius: max(8, r), label: String(label.prefix(40)))
+        guard let colon = trimmed.firstIndex(of: ":") else { return nil }
+        let kind = trimmed[..<colon].lowercased().trimmingCharacters(in: .whitespaces)
+        let rest = trimmed[trimmed.index(after: colon)...]
+        let parts = rest.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        let n = parts[0].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        var label = parts.count > 1 ? parts[1] : ""
+        var color = parts.count > 2 ? parts[2].lowercased() : nil
+        // "|red" with no label: the color slid into the label slot.
+        if parts.count == 2, colors.contains(label.lowercased()) { color = label.lowercased(); label = "" }
+        if let c = color, !colors.contains(c) { color = nil }
+        label = String(label.prefix(kind == "note" ? 90 : 40))
+        func ordered(_ a: Double, _ b: Double) -> (Double, Double) { (min(a, b), max(a, b)) }
+        var tag: PointTag
+        switch kind {
+        case "point", "circle":
+            guard n.count >= 2 else { return nil }
+            tag = PointTag(x: n[0], y: n[1], radius: max(8, n.count >= 3 ? n[2] : 40), label: label)
+        case "box", "rect", "highlight", "spotlight":
+            guard n.count >= 4 else { return nil }
+            let (x1, x2) = ordered(n[0], n[2]), (y1, y2) = ordered(n[1], n[3])
+            let shape: PointTag.Shape = kind == "highlight" ? .highlight : kind == "spotlight" ? .spotlight : .box
+            tag = PointTag(shape: shape, x: x1, y: y1, x2: x2, y2: y2, label: label)
+        case "underline":
+            guard n.count >= 3 else { return nil }
+            let (x1, x2) = ordered(n[0], n[1])
+            tag = PointTag(shape: .underline, x: x1, y: n[2], x2: x2, y2: n[2], label: label)
+        case "arrow":
+            guard n.count >= 4 else { return nil }
+            tag = PointTag(shape: .arrow, x: n[0], y: n[1], x2: n[2], y2: n[3], label: label)
+        case "cross", "check":
+            guard n.count >= 2 else { return nil }
+            tag = PointTag(shape: kind == "cross" ? .cross : .check, x: n[0], y: n[1], radius: max(8, n.count >= 3 ? n[2] : 18), label: label)
+        case "tap", "click":
+            guard n.count >= 2 else { return nil }
+            tag = PointTag(shape: .tap, x: n[0], y: n[1], label: label)
+        case "note":
+            guard n.count >= 2, !label.isEmpty else { return nil }
+            tag = PointTag(shape: .note, x: n[0], y: n[1], label: label)
+        case "path", "line":
+            guard n.count >= 4 else { return nil }
+            let pts = Array(n.prefix(40)).prefix(n.count / 2 * 2)
+            tag = PointTag(shape: .path, x: pts[0], y: pts[1], label: label, points: Array(pts))
+        default:
+            return nil
+        }
+        tag.color = color
+        return tag
     }
 
     /// Collapses whitespace and strips markdown the bubble can't render.

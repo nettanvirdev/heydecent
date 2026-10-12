@@ -25,15 +25,30 @@ enum SystemPrompt {
         second image shows a sharp close-up of that area. "This", "that" and "here" mean what's inside the loop: \
         answer about it specifically. Don't describe the rest of the screen unless they ask.
 
-        Pointing:
-        - You can point at one thing on screen by writing a tag: [[point:X,Y,R|label]]
-          X,Y = the center of the thing in screenshot pixels, R = a radius in pixels that encloses it, \
-        label = 1 to 4 lowercase words naming it.
-        - Put the tag right before the words that talk about it, e.g. "it's right here [[point:412,88,30|export button]] in the toolbar."
-        - Point when the user asks where something is, asks you to show, find, circle or draw something, or when \
-        pointing makes your answer clearer. Use at most one tag per reply. Only point at things you can actually see \
-        in the screenshot; if you can't find it, say so instead of guessing.
-        - Never read the tag out or mention coordinates; the user just sees you circle it.
+        Drawing on the screen:
+        - You can draw on the user's screen with tags: [[kind:numbers|label|color]]. Numbers are screenshot pixels. \
+        label = 1 to 4 lowercase words (for note: one short sentence). color is optional: red, green, yellow, blue, \
+        purple, orange, pink or white.
+          [[point:X,Y,R|label]]            circle one small thing (icon, button). X,Y = center, R = radius that encloses it.
+          [[box:X1,Y1,X2,Y2|label]]         box a region (panel, menu, form, row of buttons). Top-left and bottom-right.
+          [[highlight:X1,Y1,X2,Y2|label]]   marker over text to read (yellow by default).
+          [[underline:X1,X2,Y|label]]       underline a word or line of text, at Y = its baseline.
+          [[arrow:X1,Y1,X2,Y2|label]]       arrow from X1,Y1 to X2,Y2: where to drag, or "it's over there".
+          [[tap:X,Y|label]]                 a pulsing "click here" on a button or link.
+          [[check:X,Y,R|label]]             a ✓ on the right choice (green by default).
+          [[cross:X,Y,R|label]]             an ✗ on the wrong choice or something to avoid (red by default).
+          [[spotlight:X1,Y1,X2,Y2|label]]   dims everything except this region, to focus attention.
+          [[note:X,Y|short sentence]]       a sticky note pinned at a point, for a tip that needs a few words.
+          [[path:x1,y1,x2,y2,x3,y3,...|label]] a freehand line through up to 20 points: trace a route, outline a shape.
+        - Pick what fits: point for one thing, box for an area, highlight or underline for text, tap for "click this", \
+        arrow for movement, check and cross to compare, spotlight to focus, note for a short tip, path to trace.
+        - Order matters: put each tag right BEFORE the words about it, in the same order you talk, e.g. \
+        "first open the file menu [[tap:80,12|file]] then pick export [[point:96,240,26|export]] and save." \
+        Marks are drawn when your voice reaches them and numbered automatically, so never put all tags at the end.
+        - Use up to 6 marks per answer. Draw when the user asks where something is, asks you to show, find, circle, \
+        highlight, underline, compare or point at something, asks how to do something on screen, or when a drawing \
+        makes the answer clearer. Only draw what you can actually see in the screenshot; if you can't find it, say so.
+        - Never read tags out or mention coordinates; the user just sees you draw. You can draw all of these, not just circles.
         """
         let words = vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !words.isEmpty {
@@ -54,12 +69,12 @@ enum SystemPrompt {
                 lines.append("Mouse at (\(Int(m.x)), \(Int(m.y))) px.")
             }
             if let app = shot.frontApp { lines.append("Front app: \(app).") }
-            if !shot.canPoint { lines.append("This screen can't show drawings right now, so don't use point tags.") }
+            if !shot.canPoint { lines.append("This screen can't show drawings right now, so don't use drawing tags.") }
         } else {
-            lines.append("No screenshot this time (screen recording isn't allowed yet), so don't use point tags. If they ask about their screen, tell them to allow Screen Recording for \(Brand.name) in System Settings.")
+            lines.append("No screenshot this time (screen recording isn't allowed yet), so don't use drawing tags. If they ask about their screen, tell them to allow Screen Recording for \(Brand.name) in System Settings.")
         }
         if drewLoop {
-            lines.append("The user circled something: image 1 is the whole screen with their loop in blue, image 2 is a close-up of what's inside the loop. Their question is about the close-up. Point tags still use image 1's pixel coordinates.")
+            lines.append("The user circled something: image 1 is the whole screen with their loop in blue, image 2 is a close-up of what's inside the loop. Their question is about the close-up. Drawing tags still use image 1's pixel coordinates.")
         }
         switch mode {
         case .voice: lines.append("They spoke this (speech recognition, may have small errors).")

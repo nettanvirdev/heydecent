@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import AVFoundation
 
 /// Jump straight to any screen for demos and visual QA:
@@ -8,7 +9,7 @@ enum DemoScenes {
         "welcome", "hello",
         "live", "perm-mic", "perm-ax", "perm-screen", "allset",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
-        "main", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
+        "main", "marks", "marks2", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
         "home", "chat", "preview", "profile", "shippy",
         "upgrade", "newbuddy", "editcharacter", "shortcuts-popover",
     ] + SettingsSection.allCases.map { "settings-\($0.rawValue)" }
@@ -141,6 +142,27 @@ enum DemoScenes {
         case "draw-buddies":
             main()
             app.after(0.5) { windows.drawDemoAnnotation() }
+        case "marks":
+            // QA: every drawing shape, numbered, like a step-by-step answer.
+            main()
+            let f = WindowRegistry.shared.metrics.screen.frame
+            let c = CursorModel.shared
+            c.draw(.circle(center: CGPoint(x: f.width * 0.22, y: f.height * 0.3), radius: CGSize(width: 50, height: 36)), label: "this icon", holdUntilReleased: true)
+            c.draw(.box(CGRect(x: f.width * 0.42, y: f.height * 0.22, width: 260, height: 120)), label: "settings panel", holdUntilReleased: true)
+            c.draw(.underline(from: CGPoint(x: f.width * 0.2, y: f.height * 0.62), to: CGPoint(x: f.width * 0.2 + 240, y: f.height * 0.62)), label: "this line", holdUntilReleased: true)
+            c.draw(.arrow(from: CGPoint(x: f.width * 0.55, y: f.height * 0.72), to: CGPoint(x: f.width * 0.78, y: f.height * 0.5)), label: "drag it here", holdUntilReleased: true)
+        case "marks2":
+            // QA: the rest of the kit.
+            main()
+            let f = WindowRegistry.shared.metrics.screen.frame
+            let c = CursorModel.shared
+            c.draw(.spotlight(CGRect(x: f.width * 0.08, y: f.height * 0.18, width: f.width * 0.5, height: f.height * 0.6)), label: "focus here", holdUntilReleased: true)
+            c.draw(.highlight(CGRect(x: f.width * 0.12, y: f.height * 0.25, width: 260, height: 20)), label: "read this", holdUntilReleased: true)
+            c.draw(.tap(CGPoint(x: f.width * 0.3, y: f.height * 0.4)), label: "click", holdUntilReleased: true)
+            c.draw(.check(center: CGPoint(x: f.width * 0.45, y: f.height * 0.5), size: 36), label: "this one", color: Color(hex: 0x5FD08F), holdUntilReleased: true)
+            c.draw(.cross(center: CGPoint(x: f.width * 0.52, y: f.height * 0.62), size: 40), label: "not this", color: Color(hex: 0xF26B6B), holdUntilReleased: true)
+            c.draw(.path([CGPoint(x: f.width * 0.15, y: f.height * 0.7), CGPoint(x: f.width * 0.25, y: f.height * 0.6), CGPoint(x: f.width * 0.35, y: f.height * 0.72), CGPoint(x: f.width * 0.45, y: f.height * 0.66)]), label: "this way", holdUntilReleased: true)
+            c.draw(.note(CGPoint(x: f.width * 0.62, y: f.height * 0.3)), label: "tip: save before you close the window", holdUntilReleased: true)
         case "draw":
             main()
             let frame = windows.metrics.screen.frame

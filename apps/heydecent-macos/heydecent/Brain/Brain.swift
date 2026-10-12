@@ -40,6 +40,14 @@ final class Brain {
     // Bubble sync for the reply being spoken.
     @ObservationIgnored private var utteranceCounter = 0
     @ObservationIgnored private var utterances: [Int: (display: String, spokenLength: Int)] = [:]
+    /// Marks waiting for their sentence to start playing (a tag comes right before the words about it).
+    @ObservationIgnored private var marksForUtterance: [Int: [PointTag]] = [:]
+    @ObservationIgnored private var markShot: Screenshot?
+    @ObservationIgnored private var lastUtteranceID: Int?
+    /// This answer's sentences in order, to match a mark to the sentence that mentions it.
+    @ObservationIgnored private var turnSentences: [(id: Int, text: String)] = []
+    /// At most this many marks per answer.
+    static let maxMarks = 6
     @ObservationIgnored private var spokenSoFar = ""
     @ObservationIgnored private var currentPartial = ""
     @ObservationIgnored private var dictating = false
@@ -193,6 +201,7 @@ final class Brain {
         turnGeneration += 1
         SpeechPlayer.shared.stop()
         utterances = [:]
+        marksForUtterance = [:]
         if AppState.shared.voice == .thinking || AppState.shared.voice == .speaking {
             AppState.shared.voice = .idle
         }
@@ -317,6 +326,12 @@ final class Brain {
         var parser = ReplyParser()
         var started = false
         var pointed = false
+        var pendingMarks: [PointTag] = []
+        var markCount = 0
+        markShot = shot
+        turnSentences = []
+        // Marks are placed in order: never on a sentence before the last placed one.
+        var markFloor = 0
         var refused = false
         func handle(_ events: [ReplyEvent]) {
             for event in events {
@@ -326,11 +341,26 @@ final class Brain {
                         started = true
                         beginReply()
                     }
-                    enqueue(seg, speakAloud: speakAloud)
+                    let id = enqueue(seg, speakAloud: speakAloud)
+                    turnSentences.append((id, seg.display.lowercased()))
+                    // A tag right before these words belongs to them.
+                    if !pendingMarks.isEmpty {
+                        marksForUtterance[id, default: []] += pendingMarks
+                        pendingMarks = []
+                        markFloor = turnSentences.count - 1
+                    }
                 case .point(let tag):
-                    mark("point \(tag.label)")
-                    if let shot, shot.canPoint {
-                        point(at: tag, in: shot)
+                    mark("\(tag.shape.rawValue) \(tag.label)")
+                    if let shot, shot.canPoint, markCount < Self.maxMarks {
+                        markCount += 1
+                        // Written after the sentence that names it ("the trash is on the right… [[point]]"):
+                        // that sentence. Otherwise it goes with the words that follow.
+                        if let i = turnSentences.indices.dropFirst(markFloor).first(where: { Self.mentions(turnSentences[$0].text, tag) }) {
+                            attach(tag, to: turnSentences[i].id)
+                            markFloor = i
+                        } else {
+                            pendingMarks.append(tag)
+                        }
                         pointed = true
                         observer.onPointed()
                     }
@@ -350,6 +380,24 @@ final class Brain {
                 }
             }
             handle(parser.finish())
+            // Tags after the last words belong to the last sentence: draw them when it plays,
+            // so marks always come in the order they're talked about.
+            // Tags bunched after the last words: each goes with the sentence that names it,
+            // in order, else the last sentence.
+            if !pendingMarks.isEmpty {
+                var from = markFloor
+                for tag in pendingMarks {
+                    if let i = turnSentences[from...].firstIndex(where: { Self.mentions($0.text, tag) }) {
+                        attach(tag, to: turnSentences[i].id)
+                        from = i
+                    } else if let last = turnSentences.last {
+                        attach(tag, to: last.id)
+                    } else if let shot {
+                        point(at: tag, in: shot)
+                    }
+                }
+                pendingMarks = []
+            }
         } catch {
             guard gen == turnGeneration, !Task.isCancelled else { return }
             let message = (error as? ProviderError)?.userMessage ?? "something went wrong. try again"
@@ -391,7 +439,8 @@ final class Brain {
         CursorModel.shared.mode = .pointer
     }
 
-    private func enqueue(_ seg: ReplySegment, speakAloud: Bool) {
+    @discardableResult
+    private func enqueue(_ seg: ReplySegment, speakAloud: Bool) -> Int {
         replyText = replyText.isEmpty ? seg.display : replyText + " " + seg.display
         utteranceCounter += 1
         let id = utteranceCounter
@@ -404,9 +453,15 @@ final class Brain {
             audio = Self.silence(seconds: speakAloud && canSpeak ? 0.15 : Self.readingTime(seg.display))
         }
         SpeechPlayer.shared.play(id: id, text: seg.spoken.isEmpty ? seg.display : seg.spoken, audio: audio)
+        lastUtteranceID = id
+        return id
     }
 
     private func utteranceProgress(id: Int, chars: Int) {
+        // The sentence about a mark is starting: draw it.
+        if let marks = marksForUtterance.removeValue(forKey: id), let shot = markShot {
+            for tag in marks { point(at: tag, in: shot) }
+        }
         guard let u = utterances[id] else { return }
         let fraction = min(1, Double(chars) / Double(u.spokenLength))
         // Reveal whole words of the display text in proportion to what's been spoken.
@@ -417,6 +472,9 @@ final class Brain {
     }
 
     private func utteranceFinished(id: Int) {
+        if let marks = marksForUtterance.removeValue(forKey: id), let shot = markShot {
+            for tag in marks { point(at: tag, in: shot) }
+        }
         guard let u = utterances.removeValue(forKey: id) else { return }
         spokenSoFar = spokenSoFar.isEmpty ? u.display : spokenSoFar + " " + u.display
         currentPartial = ""
@@ -447,10 +505,85 @@ final class Brain {
     }
 
     private func point(at tag: PointTag, in shot: Screenshot) {
-        let center = shot.overlayPoint(x: tag.x, y: tag.y)
-        let r = min(220, max(14, shot.overlayLength(tag.radius)))
-        let label = tag.label.isEmpty ? "here" : tag.label
-        CursorModel.shared.draw(around: center, radius: CGSize(width: r * 1.15, height: r * 0.85), label: label, holdUntilReleased: true)
+        let a = shot.overlayPoint(x: tag.x, y: tag.y)
+        let b = shot.overlayPoint(x: tag.x2, y: tag.y2)
+        let rect = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
+        let r = min(220, max(10, shot.overlayLength(tag.radius)))
+        let mark: Mark
+        switch tag.shape {
+        case .circle:
+            mark = .circle(center: a, radius: CGSize(width: r * 1.15, height: r * 0.85))
+        case .box, .highlight, .spotlight:
+            // Too small for a box: circle it instead.
+            guard rect.width > 12, rect.height > 8 else {
+                mark = .circle(center: CGPoint(x: rect.midX, y: rect.midY), radius: CGSize(width: 26, height: 20))
+                break
+            }
+            mark = tag.shape == .box ? .box(rect) : tag.shape == .highlight ? .highlight(rect) : .spotlight(rect)
+        case .underline:
+            mark = .underline(from: CGPoint(x: a.x, y: a.y + 3), to: CGPoint(x: max(b.x, a.x + 20), y: a.y + 3))
+        case .arrow:
+            mark = .arrow(from: a, to: b)
+        case .cross:
+            mark = .cross(center: a, size: min(120, max(18, r * 1.6)))
+        case .check:
+            mark = .check(center: a, size: min(80, max(18, r * 1.4)))
+        case .tap:
+            mark = .tap(a)
+        case .note:
+            mark = .note(a)
+        case .path:
+            var pts: [CGPoint] = []
+            var i = 0
+            while i + 1 < tag.points.count {
+                pts.append(shot.overlayPoint(x: tag.points[i], y: tag.points[i + 1]))
+                i += 2
+            }
+            guard pts.count >= 2 else { return }
+            mark = .path(pts)
+        }
+        let label = tag.label.isEmpty && tag.shape == .circle ? "here" : tag.label
+        CursorModel.shared.draw(mark, label: label, color: Self.markColor(tag), holdUntilReleased: true)
+    }
+
+    /// Draws `tag` when sentence `id` plays (now, if it already has).
+    private func attach(_ tag: PointTag, to id: Int) {
+        if utterances[id] != nil {
+            marksForUtterance[id, default: []].append(tag)
+        } else if let shot = markShot {
+            point(at: tag, in: shot)
+        }
+    }
+
+    /// Whether a sentence names the thing a mark is about ("trash" in "the trash is on the right").
+    static func mentions(_ sentence: String, _ tag: PointTag) -> Bool {
+        let generic: Set<String> = ["the", "this", "that", "here", "there", "icon", "button", "app", "one", "your", "and", "with", "for"]
+        let words = tag.label.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            .filter { $0.count >= 3 && !generic.contains($0) }
+        return words.contains { sentence.contains($0) }
+    }
+
+    /// The brain's color name, or the shape's natural color (✗ red, ✓ green, marker yellow).
+    private static func markColor(_ tag: PointTag) -> Color? {
+        let name = tag.color ?? {
+            switch tag.shape {
+            case .cross: "red"
+            case .check: "green"
+            case .highlight: "yellow"
+            default: nil
+            }
+        }()
+        switch name {
+        case "red": return Color(hex: 0xF26B6B)
+        case "green": return Color(hex: 0x5FD08F)
+        case "yellow": return Color(hex: 0xF5C842)
+        case "blue": return Color(hex: 0x5894F8)
+        case "purple": return Color(hex: 0xA98BF0)
+        case "orange": return Color(hex: 0xF59C55)
+        case "pink": return Color(hex: 0xF58DC4)
+        case "white": return .white
+        default: return nil
+        }
     }
 
     /// The voice can speak right now (has a key and isn't known to be failing for it).

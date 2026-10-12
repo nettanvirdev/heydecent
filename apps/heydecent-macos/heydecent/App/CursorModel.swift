@@ -5,12 +5,75 @@ enum CursorMode: Equatable {
     case pointer, listening, thinking
 }
 
-/// A drawn annotation: hand-drawn circle + arrow + label pill.
-struct Annotation: Equatable {
-    var center: CGPoint
-    var radius: CGSize
+/// What the companion can draw on screen (overlay points, top-left origin).
+enum Mark: Equatable {
+    /// A hand-drawn loop around one thing.
+    case circle(center: CGPoint, radius: CGSize)
+    /// A rounded box around a region: a panel, a row of buttons, a paragraph.
+    case box(CGRect)
+    /// A hand-drawn line under a word or a line of text.
+    case underline(from: CGPoint, to: CGPoint)
+    /// An arrow from one place to another ("drag this here").
+    case arrow(from: CGPoint, to: CGPoint)
+    /// A see-through marker over text.
+    case highlight(CGRect)
+    /// An ✗ over something ("not this one").
+    case cross(center: CGPoint, size: CGFloat)
+    /// A ✓ beside something ("this one").
+    case check(center: CGPoint, size: CGFloat)
+    /// A pulsing ripple where to click.
+    case tap(CGPoint)
+    /// Dims everything except a region.
+    case spotlight(CGRect)
+    /// A sticky note with a short sentence (the label), pinned at a point.
+    case note(CGPoint)
+    /// A freehand line through points: a route, an outline, a gesture.
+    case path([CGPoint])
+
+    /// Where the companion hovers while drawing it.
+    func perch(screenWidth: CGFloat) -> CGPoint {
+        switch self {
+        case .circle(let c, let r):
+            let flip = c.x + r.width + 110 > screenWidth
+            return CGPoint(x: flip ? c.x - r.width - 40 : c.x + r.width + 18, y: c.y + 6)
+        case .box(let rect):
+            let flip = rect.maxX + 110 > screenWidth
+            return CGPoint(x: flip ? rect.minX - 30 : rect.maxX + 14, y: rect.midY)
+        case .underline(_, let to):
+            return CGPoint(x: to.x + 8, y: to.y + 4)
+        case .arrow(_, let to):
+            return CGPoint(x: to.x + 6, y: to.y + 4)
+        case .highlight(let rect), .spotlight(let rect):
+            let flip = rect.maxX + 110 > screenWidth
+            return CGPoint(x: flip ? rect.minX - 30 : rect.maxX + 12, y: rect.maxY)
+        case .cross(let c, let size), .check(let c, let size):
+            return CGPoint(x: c.x + size / 2 + 12, y: c.y + size / 2)
+        case .tap(let p), .note(let p):
+            return CGPoint(x: p.x + 18, y: p.y + 16)
+        case .path(let points):
+            let end = points.last ?? .zero
+            return CGPoint(x: end.x + 8, y: end.y + 6)
+        }
+    }
+}
+
+/// One drawn mark with its label pill. `number` shows when an answer draws several.
+struct Annotation: Equatable, Identifiable {
+    let id: Int
+    var mark: Mark
     var label: String
+    var number: Int
+    /// Overrides the cursor color for this mark.
+    var color: Color?
     var progress: CGFloat = 0
+
+    /// Spotlights and notes frame the steps rather than being one, so they get no number.
+    var isStep: Bool {
+        switch mark {
+        case .spotlight, .note: false
+        default: true
+        }
+    }
 }
 
 /// State for the floating companion cursor. Coordinates are local to the overlay
@@ -30,7 +93,10 @@ final class CursorModel {
     var stroke: [InkPoint] = []
     /// How long a piece of the trail stays visible.
     static let inkLifetime: TimeInterval = 0.6
-    var annotation: Annotation?
+    /// Marks on screen for the current answer, in the order they were drawn.
+    var annotations: [Annotation] = []
+    var showsNumbers: Bool { numberedCount > 1 }
+    private var numberedCount: Int { annotations.filter(\.isStep).count }
 
     /// Offset of the companion from the system pointer.
     let followOffset = CGPoint(x: 26, y: 24)
@@ -153,24 +219,50 @@ final class CursorModel {
 
     // MARK: Annotation (draw on screen)
 
-    /// Flies over, draws a loop around `center`, then glides back to the pointer. The drawing stays
-    /// while the pointer moves (it's click-through): until `releaseAnnotation` when `holdUntilReleased`
-    /// (a spoken answer), otherwise for a few seconds.
+    /// Circle `radius` around `center` (tour and demo drawings).
     func draw(around center: CGPoint, radius: CGSize, label: String, holdUntilReleased: Bool = false) {
-        annotation = Annotation(center: center, radius: radius, label: label, progress: 0)
-        // Near the right edge, the cursor (and arrow) come in from the left instead.
+        draw(.circle(center: center, radius: radius), label: label, holdUntilReleased: holdUntilReleased)
+    }
+
+    /// Flies over, draws the mark, then glides back to the pointer. Marks stay while the pointer
+    /// moves (the overlay is click-through): until `releaseAnnotation` when `holdUntilReleased`
+    /// (a spoken answer), otherwise for a few seconds. Several marks are drawn one after another.
+    func draw(_ mark: Mark, label: String, color: Color? = nil, holdUntilReleased: Bool = false) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let wait = max(0, drawQueueFreeAt - now)
+        drawQueueFreeAt = now + wait + Self.drawDuration
+        let cleared = clearGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
+            guard cleared == clearGeneration else { return }
+            perform(mark, label: label, color: color, holdUntilReleased: holdUntilReleased)
+        }
+    }
+
+    /// How long one mark takes: fly in, draw, linger.
+    static let drawDuration: TimeInterval = 1.6
+    private var drawQueueFreeAt: TimeInterval = 0
+    private var nextAnnotationID = 0
+    /// Bumped by `clearAnnotation`, so marks still queued from an old answer are dropped.
+    private var clearGeneration = 0
+
+    private func perform(_ mark: Mark, label: String, color: Color?, holdUntilReleased: Bool) {
+        annotationGeneration += 1
+        nextAnnotationID += 1
+        let id = nextAnnotationID
+        var a = Annotation(id: id, mark: mark, label: label, number: 0, color: color)
+        if a.isStep { a.number = numberedCount + 1 }
+        withAnimation(.easeOut(duration: 0.2)) { annotations.append(a) }
         let screenWidth = WindowRegistry.shared.metrics.screen.frame.width
-        let flip = center.x + radius.width + 110 > screenWidth
-        flightTarget = CGPoint(x: flip ? center.x - radius.width - 40 : center.x + radius.width + 18, y: center.y + 6)
+        flightTarget = mark.perch(screenWidth: screenWidth)
         returning = false
         drawnAt = ProcessInfo.processInfo.systemUptime
-        annotationGeneration += 1
         let gen = annotationGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [self] in
-            withAnimation(.easeInOut(duration: 0.9)) { annotation?.progress = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+            guard let i = annotations.firstIndex(where: { $0.id == id }) else { return }
+            withAnimation(.easeInOut(duration: 0.8)) { annotations[i].progress = 1 }
         }
-        // Drawn: linger a beat, then head back to the pointer. The drawing stays.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { [self] in
+        // Drawn: linger a beat, then head back to the pointer unless another mark is coming.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.drawDuration) { [self] in
             guard gen == annotationGeneration, flightTarget != nil else { return }
             flightTarget = nil
             returning = true
@@ -184,10 +276,12 @@ final class CursorModel {
 
     /// The answer is done: fade the drawing after `hold`, but never before it's been up a moment.
     func releaseAnnotation(after hold: Double) {
-        guard annotation != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !annotations.isEmpty || drawQueueFreeAt > now else { return }
         let gen = annotationGeneration
-        let shown = ProcessInfo.processInfo.systemUptime - drawnAt
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(hold, 3 - shown)) { [self] in
+        // Wait for queued marks to finish, and let the last one be seen.
+        let lastDrawn = max(drawnAt, drawQueueFreeAt - Self.drawDuration)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(hold, lastDrawn + 3 - now)) { [self] in
             guard gen == annotationGeneration else { return }
             clearAnnotation()
         }
@@ -196,8 +290,11 @@ final class CursorModel {
     func clearAnnotation() {
         if flightTarget != nil { returning = true }
         flightTarget = nil
-        guard annotation != nil else { return }
-        withAnimation(.easeOut(duration: 0.3)) { annotation = nil }
+        clearGeneration += 1
+        annotationGeneration += 1
+        drawQueueFreeAt = 0
+        guard !annotations.isEmpty else { return }
+        withAnimation(.easeOut(duration: 0.3)) { annotations = [] }
     }
 }
 

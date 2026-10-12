@@ -25,6 +25,32 @@ enum BrainSelfTest {
               segments.last.map { "\($0.display) / \($0.spoken)" } ?? "")
         check("parser: raw keeps tag", a.raw == reply)
 
+        // Every drawing shape parses; unknown tags are dropped.
+        check("parser: box", ReplyParser.parseTag("box:300,200,100,50|settings panel")
+              == PointTag(shape: .box, x: 100, y: 50, x2: 300, y2: 200, label: "settings panel"))
+        check("parser: underline", ReplyParser.parseTag("underline:40,220,96|this line")
+              == PointTag(shape: .underline, x: 40, y: 96, x2: 220, y2: 96, label: "this line"))
+        check("parser: arrow", ReplyParser.parseTag("arrow:10,20,300,400|drag here")
+              == PointTag(shape: .arrow, x: 10, y: 20, x2: 300, y2: 400, label: "drag here"))
+        check("parser: circle alias", ReplyParser.parseTag("circle:5,6,7|x")?.shape == .circle)
+        check("parser: unknown tag dropped", ReplyParser.parseTag("sparkle:1,2|x") == nil)
+        check("parser: color", ReplyParser.parseTag("box:1,2,30,40|careful|red")?.color == "red")
+        check("parser: color without label", ReplyParser.parseTag("tap:5,6|green").map { ($0.label, $0.color) } ?? ("x", nil) == ("", "green"))
+        check("parser: bad color ignored", ReplyParser.parseTag("point:1,2,3|x|chartreuse")?.color == nil)
+        check("parser: highlight/spotlight", ReplyParser.parseTag("highlight:1,2,30,40|x")?.shape == .highlight
+              && ReplyParser.parseTag("spotlight:1,2,30,40|x")?.shape == .spotlight)
+        check("parser: check/cross/tap", ReplyParser.parseTag("check:1,2,9|ok")?.shape == .check
+              && ReplyParser.parseTag("cross:1,2|no")?.shape == .cross && ReplyParser.parseTag("tap:1,2")?.shape == .tap)
+        check("parser: note keeps its sentence", ReplyParser.parseTag("note:10,20|save first, then quit")?.label == "save first, then quit")
+        check("parser: note needs text", ReplyParser.parseTag("note:10,20") == nil)
+        check("parser: path points", ReplyParser.parseTag("path:1,2,3,4,5,6,7|route")?.points == [1, 2, 3, 4, 5, 6])
+        check("parser: box needs 4 numbers", ReplyParser.parseTag("box:1,2,3|x") == nil)
+        var steps = ReplyParser()
+        var stepEvents = steps.feed("open file [[point:80,12,20|file]] then export [[box:60,200,180,230|export]] done.")
+        stepEvents += steps.finish()
+        let stepTags = stepEvents.compactMap { if case .point(let p) = $0 { p.shape } else { nil } }
+        check("parser: several tags in order", stepTags == [.circle, .box], "\(stepTags)")
+
         // First words go out before the sentence ends when it's long.
         var c = ReplyParser()
         let early = c.feed("so the thing you're looking at is the activity monitor window, which shows")

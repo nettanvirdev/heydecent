@@ -8,9 +8,10 @@ struct OnboardingRootView: View {
         let size = app.onboardingCardSize
         ZStack {
             if app.phase == .tour {
-                GlassCardBackground(cornerRadius: 14, frosted: true)
+                SetupCardBackground(cornerRadius: SetupCardBackground.radius)
                 TourView()
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: SetupCardBackground.radius, style: .continuous))
+                    .environment(\.lightSurface, true)
             } else {
                 SetupCardBackground(cornerRadius: SetupCardBackground.radius)
                 OnboardingFlowView()
@@ -101,16 +102,17 @@ struct SetupButtonStyle: ButtonStyle {
         let configuration: Configuration
         let width: CGFloat
         @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             configuration.label
                 .font(.system(size: 15.5, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x16141C))
+                .foregroundStyle(Color(hex: 0x16141C).opacity(isEnabled ? 1 : 0.35))
                 .frame(width: width, height: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(Color.white)
-                        .shadow(color: .black.opacity(hovering ? 0.12 : 0.07), radius: hovering ? 10 : 6, y: 2)
+                        .fill(Color.white.opacity(isEnabled ? 1 : 0.55))
+                        .shadow(color: .black.opacity(isEnabled ? (hovering ? 0.12 : 0.07) : 0.02), radius: hovering && isEnabled ? 10 : 6, y: 2)
                 )
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)

@@ -7,27 +7,32 @@ struct KeyCap: View {
     let label: String
     var pressed = false
     var size: CGFloat = 84
+    @Environment(\.lightSurface) private var light
 
     private var radius: CGFloat { size * 0.13 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let pressedTint = light ? Color(hex: 0x3D6FE8) : Color(hex: 0x7FA6FF)
         VStack(spacing: size * 0.08) {
             Text(symbol)
                 .font(.system(size: size * 0.30, weight: .semibold))
             Text(label)
                 .font(.system(size: max(8, size * 0.13), weight: .medium))
-                .foregroundStyle(pressed ? Color(hex: 0x9DB8FF) : Theme.textSecondary)
+                .foregroundStyle(pressed ? pressedTint.opacity(0.85) : (light ? Ink.secondary : Theme.textSecondary))
         }
-        .foregroundStyle(pressed ? Color(hex: 0x7FA6FF) : Theme.textPrimary)
+        .foregroundStyle(pressed ? pressedTint : (light ? Ink.primary : Theme.textPrimary))
         .frame(width: size, height: size)
         .background(
-            shape.fill(LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom))
+            shape.fill(light
+                       ? LinearGradient(colors: [Color.white, Color(hex: 0xF1EFF5)], startPoint: .top, endPoint: .bottom)
+                       : LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom))
         )
-        .overlay(shape.strokeBorder(Color.white.opacity(pressed ? 0 : 0.07), lineWidth: 1))
+        .overlay(shape.strokeBorder(light ? Color.black.opacity(pressed ? 0 : 0.07) : Color.white.opacity(pressed ? 0 : 0.07), lineWidth: 1))
         .overlay(shape.strokeBorder(Theme.cursorBlue.opacity(pressed ? 1 : 0), lineWidth: 1.5))
-        .shadow(color: Theme.cursorBlue.opacity(pressed ? 0.55 : 0), radius: 10)
-        .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+        .shadow(color: Theme.cursorBlue.opacity(pressed ? 0.45 : 0), radius: 10)
+        .shadow(color: .black.opacity(light ? 0.10 : 0.45), radius: light ? 5 : 6, y: light ? 2 : 3)
+        .offset(y: pressed ? 1.5 : 0)
         .animation(.easeOut(duration: 0.12), value: pressed)
     }
 }
@@ -50,6 +55,7 @@ struct ShortcutKeyLabel: View {
 struct ProgressDots: View {
     let count: Int
     let current: Int
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         HStack(spacing: 8) {
@@ -68,8 +74,8 @@ struct ProgressDots: View {
 
     private func color(for i: Int) -> Color {
         if i == current { return Theme.candy2 }
-        if i < current { return Color(hex: 0x9DB6F5) }
-        return Color(hex: 0x3A3B46)
+        if i < current { return light ? Color(hex: 0xA9B9EE) : Color(hex: 0x9DB6F5) }
+        return light ? Color(hex: 0xD8D4E2) : Color(hex: 0x3A3B46)
     }
 }
 
@@ -201,6 +207,7 @@ struct MicMeter: View {
     var spacing: CGFloat = 7
     var idleHeight: CGFloat = 26
     var maxHeight: CGFloat = 52
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -210,7 +217,7 @@ struct MicMeter: View {
                 let lit = level > distance * 0.95
                 let boost = lit ? (1 - distance * 0.6) * level : 0
                 Capsule()
-                    .fill(lit ? Theme.meterBlue : Theme.meterIdle)
+                    .fill(lit ? Theme.meterBlue : (light ? Color(hex: 0xDCD8E6) : Theme.meterIdle))
                     .frame(width: barWidth, height: idleHeight + (maxHeight - idleHeight) * boost)
             }
         }

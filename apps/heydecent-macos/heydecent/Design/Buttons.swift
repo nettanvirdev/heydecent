@@ -229,6 +229,7 @@ struct TextLinkButton: View {
     var fontSize: CGFloat = 13
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.lightSurface) private var light
 
     var body: some View {
         Button(action: action) {
@@ -238,7 +239,7 @@ struct TextLinkButton: View {
                 }
                 Text(title).font(.system(size: fontSize, weight: .medium))
             }
-            .foregroundStyle(hovering ? Theme.textPrimary : color)
+            .foregroundStyle(light ? (hovering ? Ink.primary : Ink.secondary) : (hovering ? Theme.textPrimary : color))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

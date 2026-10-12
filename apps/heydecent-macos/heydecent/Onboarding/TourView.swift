@@ -36,7 +36,7 @@ struct TourView: View {
                     Button { app.musicOn.toggle() } label: {
                         Image(systemName: app.musicOn ? "music.note" : "speaker.slash")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Ink.secondary)
                             .frame(width: 20, height: 20)
                             .contentShape(Rectangle())
                     }
@@ -63,10 +63,10 @@ private struct TourTitle: View {
         VStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(Ink.primary)
             Text(subtitle)
                 .font(.system(size: 13.5))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(2.5)
                 .fixedSize(horizontal: false, vertical: true)
@@ -83,9 +83,9 @@ private struct ContinueButton: View {
     var body: some View {
         // On the last step tourNext() finishes the tour.
         Button(app.isLastTourStep && app.tourStep != .oneMore ? "Finish" : "Continue") { app.tourNext() }
-            .buttonStyle(CandyButtonStyle(height: 40, fontSize: 15, horizontalPadding: 24))
+            .buttonStyle(SetupButtonStyle(width: 230))
             .disabled(!enabled)
-            .padding(.bottom, 24)
+            .padding(.bottom, 30)
     }
 }
 
@@ -97,13 +97,13 @@ private struct HoldKeysRow: View {
         HStack(spacing: 10) {
             Text("Hold")
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.trailing, 2)
             KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl)
             KeyCap(symbol: "⌥", label: "option", pressed: app.heldOption)
             Text(trailing)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.leading, 2)
         }
     }
@@ -134,14 +134,14 @@ private struct HearStep: View {
                 }
             } label: {
                 HStack(spacing: 9) {
-                    Image(systemName: "mic").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
-                    Text(MicChoices.name(for: selectedUID)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                    Image(systemName: "mic").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
+                    Text(MicChoices.name(for: selectedUID)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Ink.primary).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.secondary)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x1C1D24)))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white).shadow(color: .black.opacity(0.07), radius: 5, y: 2))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -168,7 +168,7 @@ private struct TalkStep: View {
                 .padding(.top, 14)
             Text(app.tourStatus)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 14)
                 .contentTransition(.opacity)
             Spacer(minLength: 0)
@@ -209,19 +209,19 @@ private struct CuriousStep: View {
                         answerButton
                             .frame(width: 330)
                         HStack(spacing: 9) {
-                            Image(systemName: "keyboard").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
-                            TextField("", text: $app.interviewTyped, prompt: Text("Or type here").foregroundStyle(Theme.textTertiary))
+                            Image(systemName: "keyboard").font(.system(size: 13)).foregroundStyle(Ink.tertiary)
+                            TextField("", text: $app.interviewTyped, prompt: Text("Or type here").foregroundStyle(Ink.tertiary))
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14))
-                                .foregroundStyle(Theme.textPrimary)
+                                .foregroundStyle(Ink.primary)
                                 .focused($typingFocused)
                                 .onSubmit { app.answerInterview(app.interviewTyped) }
                                 .disabled(app.interviewSpeaking)
                         }
                         .padding(.horizontal, 16)
                         .frame(width: 198, height: 52)
-                        .background(Capsule().fill(Color(hex: 0x1C1D22)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+                        .background(Capsule().fill(Color.white).shadow(color: .black.opacity(0.07), radius: 5, y: 2))
+                        .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 1))
                     }
                     .offset(x: 106, y: 284)
                     .transition(.opacity)
@@ -289,7 +289,7 @@ private struct DrawStep: View {
                 .padding(.top, 14)
             Text(app.tourStatus)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 14)
             Spacer(minLength: 0)
             ContinueButton(enabled: app.tourCompleted.contains(.draw))
@@ -309,17 +309,17 @@ private struct CircleStep: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                 .padding(.top, 26)
             HStack(spacing: 7) {
-                Text("Hold").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                Text("Hold").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
                 KeyCap(symbol: "⌃", label: "control", pressed: app.heldControl, size: 43)
                 KeyCap(symbol: "⌥", label: "option", pressed: app.heldOption, size: 43)
-                Text("and").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                Text("and").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
                 Image(systemName: "scribble")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.cursorBlue)
                     .frame(width: 43, height: 43)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [Color(hex: 0x2B2B30), Color(hex: 0x1D1D21)], startPoint: .top, endPoint: .bottom)))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
-                Text("highlight anything, then ask").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.textSecondary)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [Color.white, Color(hex: 0xF1EFF5)], startPoint: .top, endPoint: .bottom)).shadow(color: .black.opacity(0.10), radius: 4, y: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.black.opacity(0.07), lineWidth: 1))
+                Text("highlight anything, then ask").font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary)
             }
             .padding(.top, 14)
             Spacer(minLength: 0)
@@ -400,7 +400,7 @@ private struct TypeStep: View {
                 .padding(.top, 84)
             Text(app.tourCompleted.contains(.type) ? "nice, that's it!" : "tap it twice, quickly")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Ink.secondary)
                 .padding(.top, 16)
             Spacer(minLength: 0)
             ContinueButton()
@@ -418,7 +418,7 @@ private struct OneMoreStep: View {
                 .frame(height: 120)
                 .padding(.top, 44)
             Button("Show me") { app.finishTour() }
-                .buttonStyle(CandyButtonStyle(height: 40, fontSize: 15, horizontalPadding: 22))
+                .buttonStyle(SetupButtonStyle(width: 230))
                 .padding(.top, 22)
             Spacer(minLength: 0)
         }

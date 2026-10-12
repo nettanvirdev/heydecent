@@ -72,3 +72,22 @@ struct OutsideShadow<S: Shape>: View {
             .allowsHitTesting(false)
     }
 }
+
+/// Content sitting on the light setup card: shared controls switch to their light look.
+private struct LightSurfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var lightSurface: Bool {
+        get { self[LightSurfaceKey.self] }
+        set { self[LightSurfaceKey.self] = newValue }
+    }
+}
+
+/// Text colors for the light setup card.
+enum Ink {
+    static let primary = Color(hex: 0x16141C)
+    static let secondary = Color(hex: 0x6D6977)
+    static let tertiary = Color(hex: 0x9A96A4)
+}

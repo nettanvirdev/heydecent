@@ -8,12 +8,14 @@ enum SelfTest {
         case "providers": return await ProviderSelfTest.run()
         case "audio": return await AudioSelfTest.run()
         case "brain": return await BrainSelfTest.run()
+        case "tools": return await ToolsSelfTest.run()
         case "stt-bench": return await SpeechBench.run()
         case "all":
             let a = await ProviderSelfTest.run()
             let b = await AudioSelfTest.run()
             let c = await BrainSelfTest.run()
-            return a && b && c
+            let d = await ToolsSelfTest.run()
+            return a && b && c && d
         default:
             print("unknown suite \(suite)")
             return false

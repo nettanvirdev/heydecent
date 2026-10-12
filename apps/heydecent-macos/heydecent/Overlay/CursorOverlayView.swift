@@ -20,6 +20,7 @@ struct CursorOverlayView: View {
             if !app.hideCursor, app.phase != .onboarding {
                 CompanionCursor(mode: cursor.mode, color: app.cursorColor.color)
                     .position(x: cursor.position.x + 8, y: cursor.position.y + 9)
+                    .opacity(cursor.overNotch ? 0 : 1)
 
                 if cursor.bubbleVisible, !cursor.bubble.isEmpty {
                     GeometryReader { g in

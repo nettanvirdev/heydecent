@@ -328,6 +328,12 @@ final class WindowRegistry {
             CursorModel.shared.update(mouse: toOverlay(mouse))
         }
 
+        // Over an open notch panel (peek, Settings, text box) the real pointer is enough.
+        let overNotch = app.notchMode != .idle && notchHitRectGlobal().contains(mouse)
+        if CursorModel.shared.overNotch != overNotch {
+            withAnimation(.easeOut(duration: 0.15)) { CursorModel.shared.overNotch = overNotch }
+        }
+
         updatePeek(mouse: mouse)
         app.tick()
     }

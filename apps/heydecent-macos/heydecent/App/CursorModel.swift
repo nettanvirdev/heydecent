@@ -21,6 +21,8 @@ final class CursorModel {
 
     var position = CGPoint(x: -100, y: -100)
     var mode: CursorMode = .pointer
+    /// The pointer is over an open notch panel; the companion steps aside.
+    var overNotch = false
     var bubble = ""
     var bubbleVisible = false
     var flightTarget: CGPoint?

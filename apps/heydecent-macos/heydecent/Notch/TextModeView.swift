@@ -72,7 +72,6 @@ struct TextModeView: View {
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(hex: 0x1C1C1E))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
             )
             .padding(.horizontal, 16)
             Spacer(minLength: 0)

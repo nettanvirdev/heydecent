@@ -434,7 +434,21 @@ private struct VoiceLook {
         ("sun.max.fill", Color(hex: 0xF5C04B)),
     ]
 
+    /// The team's built-in voices each get their own look.
+    private static let fixed: [String: (String, Color)] = [
+        "yj30vwTGJxSHezdAGsv9": ("heart.fill", Color(hex: 0xF58DC4)),     // Jessa
+        "WtA85syCrJwasGeHGH2p": ("sun.max.fill", Color(hex: 0xF5C04B)),   // Ember
+        "tQ4MEZFJOzsahSEEZtHK": ("moon.stars.fill", Color(hex: 0x8FA2F5)), // Ivana
+        "cjVigY5qzO86Huf0OWal": ("water.waves", Color(hex: 0x6EA8FF)),    // Eric
+        "bIHbv24MWmeRgasZH58o": ("leaf.fill", Color(hex: 0x7ED38B)),      // Will
+    ]
+
     init(voiceID: String) {
+        if let pick = Self.fixed[voiceID] {
+            symbol = pick.0
+            color = pick.1
+            return
+        }
         // FNV-1a: stable across launches (Swift's hashValue is not).
         var hash: UInt32 = 2_166_136_261
         for byte in voiceID.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }

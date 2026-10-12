@@ -437,6 +437,7 @@ final class Brain {
         if AppState.shared.voice == .speaking || AppState.shared.voice == .thinking { AppState.shared.voice = .idle }
         CursorModel.shared.mode = .pointer
         CursorModel.shared.hideReply(after: 3.5)
+        CursorModel.shared.releaseAnnotation(after: 1.5)
     }
 
     private func showError(_ message: String) {
@@ -449,7 +450,7 @@ final class Brain {
         let center = shot.overlayPoint(x: tag.x, y: tag.y)
         let r = min(220, max(14, shot.overlayLength(tag.radius)))
         let label = tag.label.isEmpty ? "here" : tag.label
-        CursorModel.shared.draw(around: center, radius: CGSize(width: r * 1.15, height: r * 0.85), label: label)
+        CursorModel.shared.draw(around: center, radius: CGSize(width: r * 1.15, height: r * 0.85), label: label, holdUntilReleased: true)
     }
 
     /// The voice can speak right now (has a key and isn't known to be failing for it).

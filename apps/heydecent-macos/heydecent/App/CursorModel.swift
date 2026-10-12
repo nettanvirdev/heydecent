@@ -39,8 +39,9 @@ final class CursorModel {
     private var strokeLength: CGFloat = 0
     /// Every point drawn while the talk keys are held (the visible ink fades, this doesn't).
     private var drawnPath: [CGPoint] = []
-    /// Pointer position when the drawing finished; moving away from it dismisses the drawing.
-    private var annotationAnchor: CGPoint?
+    /// After drawing, the cursor glides back to the pointer a little slower than it normally follows.
+    private var returning = false
+    private var drawnAt: TimeInterval = 0
     private var lastMouse = CGPoint.zero
     private var annotationGeneration = 0
     private var sayGeneration = 0
@@ -49,17 +50,14 @@ final class CursorModel {
 
     func update(mouse local: CGPoint) {
         lastMouse = local
-        if let anchor = annotationAnchor, hypot(local.x - anchor.x, local.y - anchor.y) > 30 {
-            // The user moved on: drop the drawing and let the cursor fly back.
-            clearAnnotation()
-        }
         let target = flightTarget ?? CGPoint(x: local.x + followOffset.x, y: local.y + followOffset.y)
         if position.x < -50 {
             position = target
             return
         }
-        let k: CGFloat = flightTarget == nil ? 0.22 : 0.12
+        let k: CGFloat = flightTarget != nil ? 0.12 : returning ? 0.09 : 0.22
         let dx = target.x - position.x, dy = target.y - position.y
+        if returning, hypot(dx, dy) < 3 { returning = false }
         // Skip the write (and the redraw it triggers) once the cursor has caught up.
         if abs(dx) > 0.05 || abs(dy) > 0.05 {
             position = CGPoint(x: position.x + dx * k, y: position.y + dy * k)
@@ -155,33 +153,49 @@ final class CursorModel {
 
     // MARK: Annotation (draw on screen)
 
-    func draw(around center: CGPoint, radius: CGSize, label: String) {
+    /// Flies over, draws a loop around `center`, then glides back to the pointer. The drawing stays
+    /// while the pointer moves (it's click-through): until `releaseAnnotation` when `holdUntilReleased`
+    /// (a spoken answer), otherwise for a few seconds.
+    func draw(around center: CGPoint, radius: CGSize, label: String, holdUntilReleased: Bool = false) {
         annotation = Annotation(center: center, radius: radius, label: label, progress: 0)
         // Near the right edge, the cursor (and arrow) come in from the left instead.
         let screenWidth = WindowRegistry.shared.metrics.screen.frame.width
         let flip = center.x + radius.width + 110 > screenWidth
         flightTarget = CGPoint(x: flip ? center.x - radius.width - 40 : center.x + radius.width + 18, y: center.y + 6)
-        annotationAnchor = nil
+        returning = false
+        drawnAt = ProcessInfo.processInfo.systemUptime
         annotationGeneration += 1
         let gen = annotationGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [self] in
             withAnimation(.easeInOut(duration: 0.9)) { annotation?.progress = 1 }
         }
-        // Once drawn, the next real mouse movement dismisses it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
-            guard gen == annotationGeneration, annotation != nil else { return }
-            annotationAnchor = lastMouse
+        // Drawn: linger a beat, then head back to the pointer. The drawing stays.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) { [self] in
+            guard gen == annotationGeneration, flightTarget != nil else { return }
+            flightTarget = nil
+            returning = true
         }
         // Safety net: never leave a drawing up forever.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (holdUntilReleased ? 45 : 5)) { [self] in
+            guard gen == annotationGeneration else { return }
+            clearAnnotation()
+        }
+    }
+
+    /// The answer is done: fade the drawing after `hold`, but never before it's been up a moment.
+    func releaseAnnotation(after hold: Double) {
+        guard annotation != nil else { return }
+        let gen = annotationGeneration
+        let shown = ProcessInfo.processInfo.systemUptime - drawnAt
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(hold, 3 - shown)) { [self] in
             guard gen == annotationGeneration else { return }
             clearAnnotation()
         }
     }
 
     func clearAnnotation() {
+        if flightTarget != nil { returning = true }
         flightTarget = nil
-        annotationAnchor = nil
         guard annotation != nil else { return }
         withAnimation(.easeOut(duration: 0.3)) { annotation = nil }
     }

@@ -29,6 +29,8 @@ nonisolated struct ElevenLabsProvider: TTSProvider, Preconnectable {
         TTSVoice(id: "yj30vwTGJxSHezdAGsv9", name: "Jessa", detail: "Female"),
         TTSVoice(id: "WtA85syCrJwasGeHGH2p", name: "Ember", detail: "Female"),
         TTSVoice(id: "tQ4MEZFJOzsahSEEZtHK", name: "Ivana", detail: "Female"),
+        TTSVoice(id: "cjVigY5qzO86Huf0OWal", name: "Eric", detail: "Male"),
+        TTSVoice(id: "bIHbv24MWmeRgasZH58o", name: "Will", detail: "Male"),
     ]
     /// ElevenLabs' free default American voices (used before the paid voices; kept for reference/tests).
     static let freeDefaults: [TTSVoice] = [

@@ -23,8 +23,6 @@ final class CursorModel {
     var mode: CursorMode = .pointer
     var bubble = ""
     var bubbleVisible = false
-    /// While the brain works on a question: the question, shown with animated dots by the cursor.
-    var thinkingAbout: String?
     var flightTarget: CGPoint?
     /// Freehand ink trail: each point remembers when it was drawn so it can fade out.
     var stroke: [InkPoint] = []
@@ -92,7 +90,6 @@ final class CursorModel {
         sayGeneration += 1
         let gen = sayGeneration
         let words = text.split(separator: " ").map(String.init)
-        thinkingAbout = nil
         bubble = ""
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { bubbleVisible = true }
         let step = 0.11
@@ -112,22 +109,9 @@ final class CursorModel {
 
     // MARK: Streaming reply bubble
 
-    /// Shows the question with a thinking indicator until the reply starts.
-    func showThinking(_ question: String) {
-        sayGeneration += 1
-        if bubbleVisible { bubbleVisible = false }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { thinkingAbout = question }
-    }
-
-    func hideThinking() {
-        guard thinkingAbout != nil else { return }
-        withAnimation(.easeOut(duration: 0.15)) { thinkingAbout = nil }
-    }
-
     /// Shows (or updates) the bubble with a reply that's still being spoken.
     func showReply(_ text: String) {
         sayGeneration += 1
-        if thinkingAbout != nil { thinkingAbout = nil }
         if bubble != text { bubble = text }
         if !bubbleVisible {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { bubbleVisible = true }
@@ -145,7 +129,6 @@ final class CursorModel {
 
     func hideBubble() {
         sayGeneration += 1
-        thinkingAbout = nil
         guard bubbleVisible else { return }
         withAnimation(.easeOut(duration: 0.2)) { bubbleVisible = false }
     }

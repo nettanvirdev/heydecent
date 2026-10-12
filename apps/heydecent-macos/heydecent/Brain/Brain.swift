@@ -155,7 +155,7 @@ final class Brain {
         cancelTurn()
         AppState.shared.voice = .thinking
         CursorModel.shared.mode = .thinking
-        CursorModel.shared.showThinking(text)
+        CursorModel.shared.hideBubble()
         preconnect()
         lastHeard = text
         let front = lastFrontApp
@@ -286,7 +286,7 @@ final class Brain {
         let app = AppState.shared
         app.voice = .thinking
         CursorModel.shared.mode = .thinking
-        CursorModel.shared.showThinking(loop.count > 3 && text == "what's this?" ? "what's this? (circled)" : text)
+        CursorModel.shared.hideBubble()
 
         // Screen
         let raw = await captureTask?.value
@@ -440,7 +440,6 @@ final class Brain {
     }
 
     private func showError(_ message: String) {
-        CursorModel.shared.hideThinking()
         AppState.shared.voice = .idle
         CursorModel.shared.mode = .pointer
         CursorModel.shared.say(message, hold: 5)

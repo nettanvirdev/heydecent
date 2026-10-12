@@ -65,6 +65,14 @@ struct Annotation: Equatable, Identifiable {
     var number: Int
     /// Overrides the cursor color for this mark.
     var color: Color?
+    /// Where the label pill sits, chosen to stay clear of other marks.
+    var labelCenter: CGPoint?
+    /// Screen space the label takes, for laying out later labels.
+    var labelRect: CGRect? {
+        guard let c = labelCenter, !label.isEmpty || isStep else { return nil }
+        let size = MarkLayout.labelSize(label, numbered: isStep)
+        return CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
+    }
     var progress: CGFloat = 0
 
     /// Spotlights and notes frame the steps rather than being one, so they get no number.
@@ -249,11 +257,32 @@ final class CursorModel {
         annotationGeneration += 1
         nextAnnotationID += 1
         let id = nextAnnotationID
+        let screen = WindowRegistry.shared.metrics.screen.frame.size
+        // What's already on screen (a spotlight is a backdrop, not something to avoid).
+        let earlier = annotations.filter { if case .spotlight = $0.mark { false } else { true } }
+        let occupied = earlier.map(\.mark.bounds) + earlier.compactMap(\.labelRect)
+        var mark = mark
+        // Crowded: rather than piling a loop onto an earlier mark, point at it with an arrow.
+        if mark.enclosesArea, earlier.contains(where: { MarkLayout.overlap($0.mark.bounds, mark.bounds) > 0.25 }) {
+            mark = MarkLayout.pointer(to: mark, label: label, numbered: true, avoiding: occupied, screen: screen)
+        }
         var a = Annotation(id: id, mark: mark, label: label, number: 0, color: color)
         if a.isStep { a.number = numberedCount + 1 }
+        if case .note = mark {} else {
+            a.labelCenter = MarkLayout.labelCenter(for: mark, label: label, numbered: a.isStep, avoiding: occupied, screen: screen)
+        }
         withAnimation(.easeOut(duration: 0.2)) { annotations.append(a) }
-        let screenWidth = WindowRegistry.shared.metrics.screen.frame.width
-        flightTarget = mark.perch(screenWidth: screenWidth)
+        // Earlier labels the new mark lands on step aside.
+        for i in annotations.indices.dropLast() {
+            guard let r = annotations[i].labelRect, r.intersects(mark.bounds) || (a.labelRect.map { r.intersects($0) } ?? false) else { continue }
+            let others = annotations.enumerated().filter { $0.offset != i }.map(\.element)
+                .filter { if case .spotlight = $0.mark { false } else { true } }
+            let avoid = others.map(\.mark.bounds) + others.compactMap(\.labelRect)
+            let moved = MarkLayout.labelCenter(for: annotations[i].mark, label: annotations[i].label, numbered: annotations[i].isStep,
+                                               avoiding: avoid, screen: screen)
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { annotations[i].labelCenter = moved }
+        }
+        flightTarget = mark.perch(screenWidth: screen.width)
         returning = false
         drawnAt = ProcessInfo.processInfo.systemUptime
         let gen = annotationGeneration

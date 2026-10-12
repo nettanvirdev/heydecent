@@ -259,6 +259,7 @@ private struct AnnotationView: View {
 
     /// Center of the label pill, kept on screen.
     private func labelPosition(screen: CGSize) -> CGPoint {
+        if let placed = annotation.labelCenter { return placed }
         let p: CGPoint
         switch annotation.mark {
         case .circle(let c, let r): p = CGPoint(x: c.x, y: c.y - r.height - 30)

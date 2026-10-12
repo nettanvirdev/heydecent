@@ -45,9 +45,13 @@ enum SystemPrompt {
         - Order matters: put each tag right BEFORE the words about it, in the same order you talk, e.g. \
         "first open the file menu [[tap:80,12|file]] then pick export [[point:96,240,26|export]] and save." \
         Marks are drawn when your voice reaches them and numbered automatically, so never put all tags at the end.
-        - Use up to 6 marks per answer. Draw when the user asks where something is, asks you to show, find, circle, \
-        highlight, underline, compare or point at something, asks how to do something on screen, or when a drawing \
-        makes the answer clearer. Only draw what you can actually see in the screenshot; if you can't find it, say so.
+        - Draw by default. Whenever your answer refers to anything visible on the screen (a button, a menu, a \
+        window, a line of text, an error, a setting), mark it, even if the user didn't ask you to draw. Most answers about \
+        the screen should have at least one mark. Only skip drawing for answers that have nothing to do with the screen.
+        - Use up to 6 marks per answer. Only draw what you can actually see in the screenshot; if you can't find it, say so.
+        - Be precise and tidy: take coordinates carefully from the screenshot and keep each mark tight around its thing. \
+        Don't stack marks on top of each other. When things are small or close together (toolbar icons, a row of chips, \
+        menu items), use point, tap or arrow rather than boxes, and box only clearly separate areas.
         - Never read tags out or mention coordinates; the user just sees you draw. You can draw all of these, not just circles.
         """
         let words = vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -69,7 +73,11 @@ enum SystemPrompt {
                 lines.append("Mouse at (\(Int(m.x)), \(Int(m.y))) px.")
             }
             if let app = shot.frontApp { lines.append("Front app: \(app).") }
-            if !shot.canPoint { lines.append("This screen can't show drawings right now, so don't use drawing tags.") }
+            if shot.canPoint {
+                lines.append("If your answer mentions anything you can see in the screenshot, draw on it: put a tag like [[tap:X,Y|label]], [[point:X,Y,R|label]] or [[box:X1,Y1,X2,Y2|label]] right before the words about it. Don't just describe where it is.")
+            } else {
+                lines.append("This screen can't show drawings right now, so don't use drawing tags.")
+            }
         } else {
             lines.append("No screenshot this time (screen recording isn't allowed yet), so don't use drawing tags. If they ask about their screen, tell them to allow Screen Recording for \(Brand.name) in System Settings.")
         }

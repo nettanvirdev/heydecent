@@ -9,7 +9,7 @@ enum DemoScenes {
         "welcome", "hello",
         "live", "perm-mic", "perm-ax", "perm-screen", "allset",
         "tour1", "tour2", "tour3", "tour4", "tour5", "tour6", "tour7",
-        "main", "marks", "marks2", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
+        "main", "marks", "marks2", "crowd", "badge", "listening", "thinking", "speaking", "textmode", "peek", "toast", "draw",
         "home", "chat", "preview", "profile", "shippy",
         "upgrade", "newbuddy", "editcharacter", "shortcuts-popover",
     ] + SettingsSection.allCases.map { "settings-\($0.rawValue)" }
@@ -160,6 +160,15 @@ enum DemoScenes {
             c.draw(.box(CGRect(x: f.width * 0.42, y: f.height * 0.22, width: 260, height: 120)), label: "settings panel", holdUntilReleased: true)
             c.draw(.underline(from: CGPoint(x: f.width * 0.2, y: f.height * 0.62), to: CGPoint(x: f.width * 0.2 + 240, y: f.height * 0.62)), label: "this line", holdUntilReleased: true)
             c.draw(.arrow(from: CGPoint(x: f.width * 0.55, y: f.height * 0.72), to: CGPoint(x: f.width * 0.78, y: f.height * 0.5)), label: "drag it here", holdUntilReleased: true)
+        case "crowd":
+            // QA: marks on things close together; later ones should turn into arrows and labels shouldn't collide.
+            main()
+            let f = WindowRegistry.shared.metrics.screen.frame
+            let c = CursorModel.shared
+            let y = f.height * 0.8
+            c.draw(.box(CGRect(x: f.width * 0.3, y: y - 20, width: 420, height: 40)), label: "type your question here", holdUntilReleased: true)
+            c.draw(.box(CGRect(x: f.width * 0.3 - 10, y: y - 60, width: 300, height: 30)), label: "working folder", holdUntilReleased: true)
+            c.draw(.circle(center: CGPoint(x: f.width * 0.3 + 380, y: y), radius: CGSize(width: 30, height: 18)), label: "pick a different model", holdUntilReleased: true)
         case "marks2":
             // QA: the rest of the kit.
             main()

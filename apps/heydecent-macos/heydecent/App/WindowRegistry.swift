@@ -373,9 +373,33 @@ final class WindowRegistry {
                     app.closePeek()
                 }
             }
+        case .home:
+            hoverStart = nil
+            // Conversations fold back into the notch once the pointer leaves; Settings stays open
+            // (you may be copying something from another app to paste in).
+            guard collapsesOnLeave(app) else { leaveStart = nil; return }
+            if notchHitRectGlobal().insetBy(dx: -14, dy: -14).contains(mouse) {
+                leaveStart = nil
+            } else {
+                if leaveStart == nil { leaveStart = now }
+                if let s = leaveStart, now - s > 0.6 {
+                    leaveStart = nil
+                    app.closeHome()
+                }
+            }
         default:
             hoverStart = nil
             leaveStart = nil
+        }
+    }
+
+    /// The Home window folds away on its own only for conversations, and never with a dialog up.
+    private func collapsesOnLeave(_ app: AppState) -> Bool {
+        guard app.modal == nil else { return false }
+        switch app.homeRoute {
+        case .settings: return false
+        case .agent: return Features.buddies   // without Buddies this shows Settings
+        case .chat, .session: return true
         }
     }
 
@@ -384,9 +408,9 @@ final class WindowRegistry {
         let mouse = NSEvent.mouseLocation
         guard !notchHitRectGlobal().contains(mouse) else { return }
         switch app.notchMode {
-        // Settings and conversations stay open while you work in other apps (to copy something,
-        // say); they close with ✕ or Esc.
-        case .home: break
+        // Settings stays open while you work in other apps (to copy something, say) and closes
+        // with ✕ or Esc; conversations close like the peek.
+        case .home: if collapsesOnLeave(app) { app.closeHome() }
         case .textMode: app.closeTextMode()
         case .peek: app.closePeek()
         default: break

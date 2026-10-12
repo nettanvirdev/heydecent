@@ -66,6 +66,12 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             system.append(["type": "text", "text": request.memory, "cache_control": ["type": "ephemeral"]])
         }
         if !system.isEmpty { body["system"] = system }
+        if !request.tools.isEmpty {
+            body["tools"] = request.tools.map { tool -> [String: Any] in
+                let schema = (try? JSONSerialization.jsonObject(with: tool.inputSchema)) as? [String: Any] ?? ["type": "object"]
+                return ["name": tool.qualifiedName, "description": String(tool.description.prefix(1000)), "input_schema": schema]
+            }
+        }
         var betas: [String] = []
         // Unknown models get no thinking/effort fields (safest for anything not in the table).
         if let config = config(for: request.model) {
@@ -92,6 +98,8 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
             case .image(let data, let mediaType):
                 content.append(["type": "image",
                                 "source": ["type": "base64", "media_type": mediaType, "data": data.base64EncodedString()]])
+            case .blocks(let data):
+                content += (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
             }
         }
         if content.isEmpty { content.append(["type": "text", "text": "…"]) } // empty content is a 400
@@ -180,9 +188,36 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
     /// thinking (or fallback) blocks can come before the text.
     nonisolated private struct StreamState {
         var blockTypes: [Int: String] = [:]
+        /// Every block as it started, plus what streamed into it, to rebuild the full answer.
+        var blocks: [Int: [String: Any]] = [:]
+        var texts: [Int: String] = [:]
+        var inputs: [Int: String] = [:]
+        var thinking: [Int: String] = [:]
+        var signatures: [Int: String] = [:]
         var inputTokens: Int?
         var outputTokens: Int?
         var stopReason: String?
+
+        /// The answer's content blocks, rebuilt from the stream (thinking blocks kept with their signature).
+        func assembledContent() -> [[String: Any]] {
+            blocks.keys.sorted().compactMap { index -> [String: Any]? in
+                guard var block = blocks[index] else { return nil }
+                switch block["type"] as? String {
+                case "text":
+                    let text = texts[index] ?? ""
+                    if text.isEmpty { return nil }
+                    block["text"] = text
+                case "tool_use":
+                    let raw = inputs[index].flatMap { $0.isEmpty ? nil : $0 } ?? "{}"
+                    block["input"] = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) ?? [String: Any]()
+                case "thinking":
+                    block["thinking"] = thinking[index] ?? (block["thinking"] as? String ?? "")
+                    if let signature = signatures[index] { block["signature"] = signature }
+                default: break
+                }
+                return block
+            }
+        }
 
         /// Returns true when the message is complete.
         mutating func handle(_ event: SSEEvent, emit: (LLMEvent) -> Void) throws -> Bool {
@@ -201,20 +236,38 @@ nonisolated struct AnthropicProvider: LLMProvider, Preconnectable {
                 let block = json["content_block"] as? [String: Any] ?? [:]
                 let blockType = block["type"] as? String ?? ""
                 blockTypes[index] = blockType
-                if blockType == "text", let text = block["text"] as? String, !text.isEmpty { emit(.text(text)) }
+                blocks[index] = block
+                if blockType == "text", let text = block["text"] as? String, !text.isEmpty {
+                    texts[index, default: ""] += text
+                    emit(.text(text))
+                }
             case "content_block_delta":
                 let index = json["index"] as? Int ?? -1
                 let delta = json["delta"] as? [String: Any] ?? [:]
                 // text_delta only; thinking_delta / signature_delta / input_json_delta are not spoken.
-                if delta["type"] as? String == "text_delta", blockTypes[index] ?? "text" == "text",
-                   let text = delta["text"] as? String, !text.isEmpty {
-                    emit(.text(text))
+                switch delta["type"] as? String {
+                case "text_delta":
+                    if blockTypes[index] ?? "text" == "text", let text = delta["text"] as? String, !text.isEmpty {
+                        texts[index, default: ""] += text
+                        emit(.text(text))
+                    }
+                case "input_json_delta": inputs[index, default: ""] += delta["partial_json"] as? String ?? ""
+                case "thinking_delta": thinking[index, default: ""] += delta["thinking"] as? String ?? ""
+                case "signature_delta": signatures[index, default: ""] += delta["signature"] as? String ?? ""
+                default: break
+                }
+            case "content_block_stop":
+                let index = json["index"] as? Int ?? -1
+                if blockTypes[index] == "tool_use", let block = blocks[index] {
+                    let raw = inputs[index].flatMap { $0.isEmpty ? nil : $0 } ?? "{}"
+                    emit(.toolUse(id: block["id"] as? String ?? "", name: block["name"] as? String ?? "", input: Data(raw.utf8)))
                 }
             case "message_delta":
                 if let reason = (json["delta"] as? [String: Any])?["stop_reason"] as? String { stopReason = reason }
                 if let out = (json["usage"] as? [String: Any])?["output_tokens"] as? Int { outputTokens = out }
             case "message_stop":
                 if stopReason == "refusal" { emit(.refusal) }
+                emit(.assistantContent(HTTP.jsonData(assembledContent())))
                 emit(.done(stopReason: stopReason, inputTokens: inputTokens, outputTokens: outputTokens))
                 return true
             case "error":

@@ -362,19 +362,21 @@ final class AgentRunner {
         return "\(minutes / 60) h ago"
     }
 
-    /// `Summary: …` on the first line → (summary, rest). Otherwise the first sentence is the summary.
+    /// The `Summary: …` line → (summary, what follows it). Agents sometimes think out loud before it
+    /// ("Converting the timestamp…"), so it's looked for on any line and what comes before is dropped.
+    /// Without one, the first sentence is the summary.
     nonisolated static func split(_ text: String) -> (summary: String, report: String) {
         var lines = text.components(separatedBy: "\n")
-        if let i = lines.firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-            let first = lines[i].trimmingCharacters(in: .whitespaces)
+        func bare(_ line: String) -> String {
+            line.trimmingCharacters(in: .whitespaces)
                 .replacingOccurrences(of: "**", with: "")
                 .replacingOccurrences(of: #"^#+\s*"#, with: "", options: .regularExpression)
-            if first.lowercased().hasPrefix("summary:") {
-                let summary = first.dropFirst("summary:".count).trimmingCharacters(in: .whitespaces)
-                lines.removeSubrange(...i)
-                let report = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                return (summary, report.isEmpty ? summary : report)
-            }
+        }
+        if let i = lines.firstIndex(where: { bare($0).lowercased().hasPrefix("summary:") }) {
+            let summary = bare(lines[i]).dropFirst("summary:".count).trimmingCharacters(in: .whitespaces)
+            lines.removeSubrange(...i)
+            let report = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            return (summary, report.isEmpty ? summary : report)
         }
         let plain = ReplyParser.clean(text)
         let end = ReplyParser.sentenceEnd(in: Substring(plain), eager: false) ?? plain.endIndex

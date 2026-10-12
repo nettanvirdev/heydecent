@@ -41,6 +41,8 @@ enum AgentSelfTest {
         check("sessions: legacy main.json decodes", decoded?.entries.first?.role == .user && decoded?.status == .idle && decoded?.wire == nil)
 
         // Helpers.
+        let late = AgentRunner.split("Converting the timestamp: it's 1:54 AM.\n\nSummary: It's 55 degrees in New York.\n\n## Weather\n- 55F")
+        SelfTest.check("agents: summary found below thinking-out-loud", late.summary == "It's 55 degrees in New York." && late.report.hasPrefix("## Weather"), late.summary)
         let split = AgentRunner.split("Summary: it launched on oct 1.\n\n## HeyDecent\n- fact")
         check("report: summary line split off", split.summary == "it launched on oct 1." && split.report.hasPrefix("## HeyDecent"), "\(split)")
         check("report: no summary line → first sentence", AgentRunner.split("It works. More here.").summary == "It works.")

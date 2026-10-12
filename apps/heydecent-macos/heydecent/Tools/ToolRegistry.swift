@@ -66,6 +66,22 @@ final class ToolRegistry {
         return out
     }
 
+    /// The tools agents may call that are connected right now, without waiting to connect anything
+    /// (for voice answers, which can't wait). Same trust rules as `agentTools()`.
+    func readyTools() -> [AgentTool] {
+        var taken: Set<String> = []
+        var out: [AgentTool] = []
+        for server in servers where server.enabled && connections[server.id] != nil {
+            for tool in liveTools[server.id] ?? [] where server.trusted || tool.readOnly {
+                let name = Self.qualifiedName(server: server.name, tool: tool.name, taken: taken)
+                taken.insert(name)
+                out.append(AgentTool(serverID: server.id, serverName: server.name, name: tool.name, qualifiedName: name,
+                                     description: tool.description, inputSchema: tool.inputSchema, readOnly: tool.readOnly))
+            }
+        }
+        return out
+    }
+
     /// Runs a tool. Never throws: failures come back as an error result the model can read.
     func call(_ tool: AgentTool, input: Data) async -> ToolCallResult {
         guard let server = server(tool.serverID), server.enabled else {

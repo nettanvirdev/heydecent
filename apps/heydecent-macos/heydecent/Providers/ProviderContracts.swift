@@ -66,6 +66,8 @@ nonisolated enum LLMPart: Sendable {
     case text(String)
     /// Encoded image bytes (JPEG or PNG).
     case image(Data, mediaType: String)
+    /// Content blocks as JSON (an array), sent as they are: an answer with its tool calls, or tool results.
+    case blocks(Data)
 }
 
 nonisolated struct LLMMessage: Sendable {
@@ -87,6 +89,8 @@ nonisolated struct LLMRequest: Sendable {
     var memory: String = ""
     /// Index of the last message of the stable history; cached so long conversations stay fast.
     var cacheThrough: Int?
+    /// Tools the model may call (the user's MCP/OpenAPI tools).
+    var tools: [AgentTool] = []
 }
 
 nonisolated enum LLMEvent: Sendable {
@@ -94,6 +98,10 @@ nonisolated enum LLMEvent: Sendable {
     case text(String)
     /// The model declined to answer.
     case refusal
+    /// The model wants a tool run (arrives once its input is complete).
+    case toolUse(id: String, name: String, input: Data)
+    /// Every content block of the answer as JSON, to send back with tool results. Comes just before `done`.
+    case assistantContent(Data)
     /// The reply is complete. `stopReason` is the provider's raw value.
     case done(stopReason: String?, inputTokens: Int?, outputTokens: Int?)
 }

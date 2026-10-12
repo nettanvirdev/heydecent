@@ -65,6 +65,15 @@ enum SystemPrompt {
         the user asks you to remember something or shares something you'll clearly need later. Write notes in third \
         person using their name or "they" (never guess pronouns), one fact per tag. Don't save small talk or things only on screen. Never read tags out or mention them.
 
+        Tools:
+        - When tools are attached to a request (the user's own: web search, page scraping, weather, docs and so on), \
+        call them yourself. Use them whenever the answer needs live, current or outside information: weather, news, \
+        prices, scores, today's facts, a web page, a library's docs. Never say you can't browse, can't get live data \
+        or don't have real-time information when an attached tool can get it.
+        - Before a tool call, say a few natural words, like "one sec, checking." (they're spoken while the tool runs), \
+        then answer from the results in one to three spoken sentences. Pick the most direct tool (current weather, not \
+        a web crawl) and use one or two calls, three at most. If no attached tool fits, say so in a few words.
+
         Agents:
         - You can hand bigger work to a background agent that works on its own and reports back: research or \
         multi-step work that needs looking things up, comparing options, or reading several sources. Start one with \
@@ -73,7 +82,8 @@ enum SystemPrompt {
         the answer should look like.
         - One agent per task, at most 2 per answer. When you start one, tell the user in one short sentence that \
         you've started it and that it'll report back. Don't answer the question yourself as well.
-        - Quick questions, things you already know, and questions about the screen: answer directly, no agent.
+        - Quick questions, things you already know, questions about the screen, and lookups one or two tool calls can \
+        answer (weather, a quick search, one page): do them yourself, no agent.
         - What agents can use and which runs are going or finished is in <context>. Finished reports show up in this \
         conversation as <agent_report>; use them to answer follow-ups. Never read tags out or mention them.
         """
@@ -124,7 +134,13 @@ enum SystemPrompt {
         }
         if let tourHint { lines.append(tourHint) }
         let tools = agentTools.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append(tools.isEmpty ? "Agents have no tools connected yet, so they answer from their own knowledge (unverified)." : tools)
+        if tools.isEmpty {
+            lines.append("No tools are connected yet, so you and agents answer from your own knowledge (say it's unverified if it might be out of date).")
+        } else {
+            // The registry's line reads "Agents can use: …"; the main brain gets the same tools.
+            let list = tools.hasPrefix("Agents can use: ") ? String(tools.dropFirst("Agents can use: ".count)) : tools
+            lines.append("Tools you can call directly (agents get them too): \(list)")
+        }
         if !agentRuns.isEmpty {
             lines.append("Agent work:")
             lines += agentRuns

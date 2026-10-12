@@ -71,7 +71,8 @@ enum BrainSelfTest {
         check("prompt: agent rules", SystemPrompt.make(vocabulary: []).contains("[[agent:short title|the full task]]"))
         let ctx = SystemPrompt.context(screenshot: nil, mode: .text, tourHint: nil, drewLoop: false,
                                        agentTools: "Agents can use: Brave Search (search).", agentRuns: ["- \"Desks\": still working."])
-        check("context: agent tools and runs", ctx.contains("Agents can use: Brave Search") && ctx.contains("\"Desks\": still working"))
+        check("context: agent tools and runs", ctx.contains("Tools you can call directly (agents get them too): Brave Search") && ctx.contains("\"Desks\": still working"), ctx)
+        check("prompt: tools rules", SystemPrompt.make(vocabulary: []).contains("Never say you can't browse"))
 
         check("parser: path points", ReplyParser.parseTag("path:1,2,3,4,5,6,7|route")?.points == [1, 2, 3, 4, 5, 6])
         check("parser: box needs 4 numbers", ReplyParser.parseTag("box:1,2,3|x") == nil)

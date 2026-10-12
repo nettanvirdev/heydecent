@@ -66,6 +66,8 @@ final class Brain {
     // MARK: Setup
 
     func start() {
+        // Connect the user's tool servers in the background so voice answers can use them.
+        ToolRegistry.shared.connectIdle()
         let player = SpeechPlayer.shared
         player.onProgress = { [weak self] id, chars in self?.utteranceProgress(id: id, chars: chars) }
         player.onFinished = { [weak self] id in self?.utteranceFinished(id: id) }
@@ -319,14 +321,16 @@ final class Brain {
             if let closeUp = shot.closeUp { parts.append(.image(closeUp, mediaType: "image/jpeg")) }
         }
         parts.append(.text(context + "\n\n" + text))
-        let request = LLMRequest(
+        var request = LLMRequest(
             model: model.id,
             system: SystemPrompt.make(vocabulary: settings.vocabulary),
             messages: history + [LLMMessage(role: .user, parts: parts)],
             // Room for an agent hand-off tag with a full task description.
             maxTokens: mode == .voice ? 1000 : 1600,
             memory: memory,
-            cacheThrough: history.isEmpty ? nil : history.count - 1
+            cacheThrough: history.isEmpty ? nil : history.count - 1,
+            // The user's connected tools, for quick lookups inside this answer.
+            tools: ToolRegistry.shared.readyTools()
         )
         store.appendToMain(ChatEntry(role: .user, text: text, wire: context + "\n\n" + text, via: mode == .voice ? "voice" : "text"))
         recordingTurn = true
@@ -387,16 +391,39 @@ final class Brain {
         }
 
         do {
-            for try await event in brain.stream(request, key: settings.key(for: brain.info.id)) {
-                guard gen == turnGeneration, !Task.isCancelled else { return }
-                switch event {
-                case .text(let t):
-                    if !started, parser.raw.isEmpty { mark("first words from \(model.id)") }
-                    handle(parser.feed(t))
-                case .refusal: refused = true
-                case .done(_, let inputTokens, _):
-                    if let inputTokens { store.updateMain { $0.lastPromptTokens = inputTokens } }
+            // Stream the answer; when it asks for tools, run them and continue the same answer.
+            var round = 0
+            while true {
+                var toolUses: [(id: String, name: String, input: Data)] = []
+                var content: Data?
+                var stop: String?
+                for try await event in brain.stream(request, key: settings.key(for: brain.info.id)) {
+                    guard gen == turnGeneration, !Task.isCancelled else { return }
+                    switch event {
+                    case .text(let t):
+                        if !started, parser.raw.isEmpty { mark("first words from \(model.id)") }
+                        handle(parser.feed(t))
+                    case .refusal: refused = true
+                    case .toolUse(let id, let name, let input): toolUses.append((id, name, input))
+                    case .assistantContent(let data): content = data
+                    case .done(let reason, let inputTokens, _):
+                        stop = reason
+                        if round == 0, let inputTokens { store.updateMain { $0.lastPromptTokens = inputTokens } }
+                    }
                 }
+                guard stop == "tool_use", !toolUses.isEmpty, let content, round < Self.maxToolRounds else { break }
+                round += 1
+                // Say what's been written so far ("one sec, checking…") while the tools run.
+                handle(parser.finish())
+                mark("tools: \(toolUses.map(\.name).joined(separator: ", "))")
+                let cursor = CursorModel.shared
+                if !started { cursor.mode = .thinking }
+                let results = await Self.runTools(toolUses, available: request.tools)
+                guard gen == turnGeneration, !Task.isCancelled else { return }
+                mark("tool results")
+                request.messages.append(LLMMessage(role: .assistant, parts: [.blocks(content)]))
+                request.messages.append(LLMMessage(role: .user, parts: [.blocks(results)]))
+                handle(parser.feed(" "))
             }
             handle(parser.finish())
             // Tags after the last words belong to the last sentence: draw them when it plays,
@@ -710,6 +737,8 @@ final class Brain {
     private func preconnect() {
         // Open the output device now; AirPods can take most of a second to start.
         SpeechPlayer.shared.warmUp()
+        // Tool servers too, so tools are ready when the question arrives.
+        Task { _ = await ToolRegistry.shared.agentTools() }
         let brain = settings.brain
         if let p = brain as? Preconnectable { p.preconnect(key: settings.key(for: brain.info.id)) }
         let voice = settings.voice
@@ -792,6 +821,36 @@ actor AsyncGate {
 
 /// One question and its answer, for the notch hover panel.
 extension Brain {
+    /// Tool rounds allowed in one spoken answer.
+    static let maxToolRounds = 3
+
+    /// Runs the brain's tool calls at once (each capped so a voice answer never hangs) and returns
+    /// the `tool_result` blocks as JSON.
+    static func runTools(_ uses: [(id: String, name: String, input: Data)], available: [AgentTool]) async -> Data {
+        let registry = ToolRegistry.shared
+        var results: [[String: Any]] = []
+        await withTaskGroup(of: (Int, ToolCallResult).self) { group in
+            for (index, use) in uses.enumerated() {
+                let tool = available.first { $0.qualifiedName == use.name }
+                group.addTask {
+                    guard let tool else { return (index, .error("There's no tool called \(use.name).")) }
+                    let result = try? await withTimeout(25, tool.name) { await registry.call(tool, input: use.input) }
+                    return (index, result ?? .error("\(tool.name) took too long to answer."))
+                }
+            }
+            var byIndex: [Int: ToolCallResult] = [:]
+            for await (index, result) in group { byIndex[index] = result }
+            for (index, use) in uses.enumerated() {
+                let result = byIndex[index] ?? .error("No result.")
+                // Voice answers only need the gist; keep the follow-up request small and fast.
+                var block: [String: Any] = ["type": "tool_result", "tool_use_id": use.id, "content": String(result.text.prefix(12_000))]
+                if result.isError { block["is_error"] = true }
+                results.append(block)
+            }
+        }
+        return HTTP.jsonData(results)
+    }
+
     /// Saved lines as alternating API messages: starts with the user, merges repeats (a turn that
     /// failed leaves a question without an answer), and ends on an answer so the new question follows.
     static func wireHistory(_ entries: [ChatEntry]) -> [LLMMessage] {

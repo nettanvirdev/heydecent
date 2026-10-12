@@ -266,12 +266,13 @@ final class AgentRunner {
     private func finish(_ id: UUID, text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let (summary, report) = Self.split(trimmed.isEmpty ? "The agent finished without writing a report." : trimmed)
+        let watching = Self.announces && AppState.shared.notchMode == .home && AppState.shared.homeRoute == .session(id)
         store.updateSession(id) {
             $0.status = .done
             $0.finishedAt = Date()
             $0.report = report
             $0.reportSummary = summary
-            $0.unread = true
+            $0.unread = !watching
             $0.entries.append(ChatEntry(role: .assistant, text: trimmed.isEmpty ? report : trimmed, wire: ""))
         }
         guard let session = store.session(id) else { return }

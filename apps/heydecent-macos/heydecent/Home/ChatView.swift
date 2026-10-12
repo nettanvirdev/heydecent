@@ -131,8 +131,8 @@ struct ChatView: View {
             Group {
                 if let session, isAgent { agentHeader(session) } else { header }
             }
-            .padding(.leading, 28)
-            .padding(.trailing, 70)
+            // Same side margins as the messages, so the ⋯ button lines up with their right edge.
+            .padding(.horizontal, 28)
             .padding(.top, 56)
             .padding(.bottom, 12)
 

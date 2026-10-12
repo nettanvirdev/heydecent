@@ -64,6 +64,18 @@ enum SystemPrompt {
         [[remember:memory|short note]] for anything else (project details, decisions, links, follow-ups). Save when \
         the user asks you to remember something or shares something you'll clearly need later. Write notes in third \
         person using their name or "they" (never guess pronouns), one fact per tag. Don't save small talk or things only on screen. Never read tags out or mention them.
+
+        Agents:
+        - You can hand bigger work to a background agent that works on its own and reports back: research or \
+        multi-step work that needs looking things up, comparing options, or reading several sources. Start one with \
+        [[agent:short title|the full task]]. The agent can't see the screen or this conversation, so the task must \
+        hold every detail it needs: what to find out, the user's constraints and preferences, what to compare, what \
+        the answer should look like.
+        - One agent per task, at most 2 per answer. When you start one, tell the user in one short sentence that \
+        you've started it and that it'll report back. Don't answer the question yourself as well.
+        - Quick questions, things you already know, and questions about the screen: answer directly, no agent.
+        - What agents can use and which runs are going or finished is in <context>. Finished reports show up in this \
+        conversation as <agent_report>; use them to answer follow-ups. Never read tags out or mention them.
         """
         let words = vocabulary.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !words.isEmpty {
@@ -82,7 +94,9 @@ enum SystemPrompt {
     }
 
     /// Per-turn context, sent at the top of the user message.
-    static func context(screenshot: Screenshot?, mode: TurnMode, tourHint: String?, drewLoop: Bool, date: Date = Date()) -> String {
+    /// `agentTools` is the tool registry's one-line summary; `agentRuns` one line per recent agent run.
+    static func context(screenshot: Screenshot?, mode: TurnMode, tourHint: String?, drewLoop: Bool,
+                        agentTools: String = "", agentRuns: [String] = [], date: Date = Date()) -> String {
         var lines: [String] = []
         let f = DateFormatter()
         f.dateFormat = "EEEE, MMMM d, yyyy, h:mm a"
@@ -109,6 +123,12 @@ enum SystemPrompt {
         case .text: lines.append("They typed this in the text box.")
         }
         if let tourHint { lines.append(tourHint) }
+        let tools = agentTools.trimmingCharacters(in: .whitespacesAndNewlines)
+        lines.append(tools.isEmpty ? "Agents have no tools connected yet, so they answer from their own knowledge (unverified)." : tools)
+        if !agentRuns.isEmpty {
+            lines.append("Agent work:")
+            lines += agentRuns
+        }
         return "<context>\n" + lines.joined(separator: "\n") + "\n</context>"
     }
 }

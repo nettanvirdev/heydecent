@@ -34,6 +34,8 @@ nonisolated enum ReplyEvent: Equatable, Sendable {
     case point(PointTag)
     /// `[[remember:user|…]]`: a note for a memory file (user, decent or memory).
     case remember(file: String, note: String)
+    /// `[[agent:short title|full task]]`: hand a task to a background agent.
+    case delegate(title: String, task: String)
 }
 
 /// Turns streamed model text into speakable segments and point tags, as early as possible.
@@ -52,6 +54,8 @@ nonisolated struct ReplyParser {
     static let tagClose = "]]"
     /// Give up waiting for a tag to close after this many characters.
     static let maxTagLength = 160
+    /// Agent tags carry a whole task description.
+    static let maxAgentTagLength = 6_000
 
     mutating func feed(_ text: String) -> [ReplyEvent] {
         raw += text
@@ -75,13 +79,17 @@ nonisolated struct ReplyParser {
                     events += cutSentences(before, final: true).0
                     if let memo = Self.parseRemember(body) {
                         events.append(.remember(file: memo.file, note: memo.note))
+                    } else if let job = Self.parseAgent(body) {
+                        events.append(.delegate(title: job.title, task: job.task))
                     } else if let tag = Self.parseTag(body) {
                         events.append(.point(tag))
                     }
                     buffer = String(buffer[close.upperBound...])
                     continue
                 }
-                if buffer.distance(from: open.lowerBound, to: buffer.endIndex) > Self.maxTagLength || final {
+                let isAgent = buffer[open.upperBound...].trimmingPrefix(while: \.isWhitespace).prefix(6).lowercased() == "agent:"
+                let limit = isAgent ? Self.maxAgentTagLength : Self.maxTagLength
+                if buffer.distance(from: open.lowerBound, to: buffer.endIndex) > limit || final {
                     // Not a tag after all: treat the brackets as text.
                     buffer.replaceSubrange(open, with: "[\u{200B}[")
                     continue
@@ -164,6 +172,20 @@ nonisolated struct ReplyParser {
         }
         let note = rest.trimmingCharacters(in: .whitespaces)
         return note.isEmpty ? nil : ("memory", String(note.prefix(300)))
+    }
+
+    /// `agent:title|task` → (title, task). Without a `|`, the whole thing is the task and its start the title.
+    static func parseAgent(_ body: String) -> (title: String, task: String)? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix("agent:") else { return nil }
+        let rest = trimmed.dropFirst("agent:".count)
+        let parts = rest.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let first = parts.first, !first.isEmpty else { return nil }
+        if parts.count == 2, !parts[1].isEmpty {
+            return (String(first.prefix(80)), parts[1])
+        }
+        let words = first.split(separator: " ").prefix(6).joined(separator: " ")
+        return (String(words.prefix(80)), first)
     }
 
     static let colors: Set<String> = ["red", "green", "yellow", "blue", "purple", "orange", "white", "pink"]

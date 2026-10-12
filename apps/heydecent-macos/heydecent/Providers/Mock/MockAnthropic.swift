@@ -54,8 +54,12 @@ nonisolated enum MockAnthropic {
         guard let messages = body["messages"] as? [[String: Any]], !messages.isEmpty else {
             return error(c, 400, "invalid_request_error", "messages: at least one message is required")
         }
-        if let problem = ruleViolation(model: model, body: body, req: req) {
+        if let problem = ruleViolation(model: model, body: body, req: req) ?? toolViolation(model: model, body: body, messages: messages) {
             return error(c, 400, "invalid_request_error", problem)
+        }
+        // Agents: tools in the request (or the agent system prompt) get a tool-use conversation.
+        if body["stream"] as? Bool != true, isAgentRequest(body) {
+            return agentMessage(c, model: model, body: body, messages: messages)
         }
 
         let last = messages.last { $0["role"] as? String == "user" } ?? [:]
@@ -138,6 +142,103 @@ nonisolated enum MockAnthropic {
             }
         }
         return nil
+    }
+
+    /// Tool-use rules: no forced tool_choice on these models, every tool_use answered by a tool_result
+    /// (results first) in the next user turn, thinking blocks echoed with their signature, at most 4 cache breakpoints.
+    private static func toolViolation(model: String, body: [String: Any], messages: [[String: Any]]) -> String? {
+        if let type = (body["tool_choice"] as? [String: Any])?["type"] as? String, type == "any" || type == "tool",
+           model != "claude-haiku-5-5" {
+            return "tool_choice: type \"tool\" and \"any\" are not supported for this model."
+        }
+        for tool in body["tools"] as? [[String: Any]] ?? [] {
+            guard let name = tool["name"] as? String, name.range(of: #"^[a-zA-Z0-9_-]{1,64}$"#, options: .regularExpression) != nil else {
+                return "tools: name must match ^[a-zA-Z0-9_-]{1,64}$"
+            }
+            if tool["input_schema"] as? [String: Any] == nil { return "tools.\(name).input_schema: Field required" }
+        }
+        var breakpoints = 0
+        for block in body["system"] as? [[String: Any]] ?? [] where block["cache_control"] != nil { breakpoints += 1 }
+        for block in body["tools"] as? [[String: Any]] ?? [] where block["cache_control"] != nil { breakpoints += 1 }
+        for (i, message) in messages.enumerated() {
+            let content = message["content"] as? [[String: Any]] ?? []
+            breakpoints += content.filter { $0["cache_control"] != nil }.count
+            guard message["role"] as? String == "assistant" else { continue }
+            for block in content where block["type"] as? String == "thinking" && block["signature"] as? String == nil {
+                return "messages.\(i).content: thinking blocks must be passed back with their signature"
+            }
+            let ids = content.filter { $0["type"] as? String == "tool_use" }.compactMap { $0["id"] as? String }
+            guard !ids.isEmpty, i + 1 < messages.count else { continue }
+            let next = messages[i + 1]["content"] as? [[String: Any]] ?? []
+            let resultIDs = next.filter { $0["type"] as? String == "tool_result" }.compactMap { $0["tool_use_id"] as? String }
+            if let missing = ids.first(where: { !resultIDs.contains($0) }) {
+                return "messages.\(i + 1): `tool_use` ids were found without `tool_result` blocks immediately after: \(missing)."
+            }
+            if let firstOther = next.firstIndex(where: { $0["type"] as? String != "tool_result" }), firstOther < resultIDs.count {
+                return "messages.\(i + 1): tool_result blocks must come before any other content."
+            }
+        }
+        if breakpoints > 4 { return "A maximum of 4 blocks with cache_control may be provided. Found \(breakpoints)." }
+        return nil
+    }
+
+    private static func isAgentRequest(_ body: [String: Any]) -> Bool {
+        if !(body["tools"] as? [Any] ?? []).isEmpty { return true }
+        let system = (body["system"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
+        return system.contains(AgentPrompt.marker)
+    }
+
+    /// One agent step: with tools and no results yet, call the first tool; otherwise write the report
+    /// from what the tools returned.
+    private static func agentMessage(_ c: MockConnection, model: String, body: [String: Any], messages: [[String: Any]]) {
+        let tools = body["tools"] as? [[String: Any]] ?? []
+        let last = messages.last ?? [:]
+        let lastContent = last["content"] as? [[String: Any]] ?? []
+        let results = lastContent.filter { $0["type"] as? String == "tool_result" }
+        let firstText = userContent(messages.first ?? [:]).0
+        let topic = firstText.components(separatedBy: "\n").first { $0.hasPrefix("Task: ") }
+            .map { String($0.dropFirst("Task: ".count)) } ?? String(userContent(last).0.prefix(60))
+
+        var content: [[String: Any]] = []
+        if thinkingOn(model: model, body: body) {
+            content.append(["type": "thinking", "thinking": "", "signature": mockSignature])
+        }
+        let stop: String
+        if let tool = tools.first, results.isEmpty, last["role"] as? String == "user" {
+            var input: [String: Any] = [:]
+            let schema = tool["input_schema"] as? [String: Any] ?? [:]
+            let properties = schema["properties"] as? [String: Any] ?? [:]
+            for name in schema["required"] as? [String] ?? Array(properties.keys.prefix(1)) {
+                let type = (properties[name] as? [String: Any])?["type"] as? String
+                input[name] = type == "integer" || type == "number" ? 3 : topic
+            }
+            content.append(["type": "text", "text": "Let me look that up."])
+            content.append(["type": "tool_use", "id": "toolu_mock_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased(),
+                            "name": tool["name"] as? String ?? "tool", "input": input])
+            stop = "tool_use"
+        } else {
+            let found = results.compactMap { block -> String? in
+                if let s = block["content"] as? String { return s }
+                return (block["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: " ")
+            }
+            var report = "Summary: here's the gist on \(topic.lowercased()): in demo mode i can only pretend, but the pieces are all here.\n\n## \(topic)\n\n"
+            if found.isEmpty {
+                report += "_No tools were available, so this is unverified._\n\n- Demo mode answers from nothing in particular.\n- Add your Anthropic key in Settings for a real report.\n"
+            } else {
+                report += found.map { "- Found: \(String($0.prefix(200)).replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n")
+                report += "\n\n## Sources\n\n- https://example.com/demo-source\n"
+            }
+            content.append(["type": "text", "text": report])
+            stop = "end_turn"
+        }
+        if !c.sleep(0.35) { return }
+        let outText = content.compactMap { $0["text"] as? String }.joined()
+        c.json(200, [
+            "id": messageID(), "type": "message", "role": "assistant", "model": model, "content": content,
+            "stop_reason": stop, "stop_sequence": NSNull(),
+            "usage": ["input_tokens": estimateInputTokens(body), "output_tokens": tokens(outText) + 20,
+                      "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0],
+        ])
     }
 
     private static func thinkingOn(model: String, body: [String: Any]) -> Bool {

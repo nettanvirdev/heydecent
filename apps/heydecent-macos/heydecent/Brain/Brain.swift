@@ -311,7 +311,8 @@ final class Brain {
         let memory = SystemPrompt.memory(summary: store.main.summary)
         let brain = settings.brain
         let model = settings.brainModel
-        let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3)
+        let context = SystemPrompt.context(screenshot: shot, mode: mode, tourHint: tourHint, drewLoop: loop.count > 3,
+                                           agentTools: ToolRegistry.shared.summary, agentRuns: AgentRunner.shared.contextLines())
         var parts: [LLMPart] = []
         if let shot, model.supportsImages {
             parts.append(.image(shot.jpeg, mediaType: "image/jpeg"))
@@ -322,7 +323,8 @@ final class Brain {
             model: model.id,
             system: SystemPrompt.make(vocabulary: settings.vocabulary),
             messages: history + [LLMMessage(role: .user, parts: parts)],
-            maxTokens: mode == .voice ? 700 : 1400,
+            // Room for an agent hand-off tag with a full task description.
+            maxTokens: mode == .voice ? 1000 : 1600,
             memory: memory,
             cacheThrough: history.isEmpty ? nil : history.count - 1
         )
@@ -340,6 +342,7 @@ final class Brain {
         // Marks are placed in order: never on a sentence before the last placed one.
         var markFloor = 0
         var refused = false
+        var delegated = 0
         func handle(_ events: [ReplyEvent]) {
             for event in events {
                 switch event {
@@ -359,6 +362,11 @@ final class Brain {
                 case .remember(let file, let note):
                     mark("remember \(file)")
                     MemoryFile(key: file)?.remember(note)
+                case .delegate(let title, let task):
+                    guard delegated < 2 else { break }
+                    delegated += 1
+                    mark("agent \(title)")
+                    AgentRunner.shared.start(title: title, task: task)
                 case .point(let tag):
                     mark("\(tag.shape.rawValue) \(tag.label)")
                     if let shot, shot.canPoint, markCount < Self.maxMarks {

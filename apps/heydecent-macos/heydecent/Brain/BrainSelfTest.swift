@@ -49,6 +49,30 @@ enum BrainSelfTest {
         check("parser: remember tag", memEvents.contains(.remember(file: "user", note: "Name is Tanvir; builds HeyDecent")))
         check("parser: remember not spoken", !memEvents.contains { if case .segment(let s) = $0 { s.display.contains("remember") } else { false } })
         check("parser: remember defaults to memory", ReplyParser.parseRemember("remember:launch is friday")?.file == "memory")
+        // Agent hand-off: a long task survives streaming, isn't spoken, and parses the same in pieces.
+        let longTask = "Compare the three most popular Mac notch apps (NotchNook, Boring Notch, Alcove): price, features, "
+            + "macOS versions supported, and what reviewers on Reddit and MacRumors say about each. The user cares most "
+            + "about battery use and multi-monitor support. Give a short recommendation at the end."
+        let handoff = "on it, i'll have an agent dig into that. [[agent:Notch apps compared|\(longTask)]] it'll report back soon."
+        var h1 = ReplyParser()
+        var hEvents = h1.feed(handoff)
+        hEvents += h1.finish()
+        var h2 = ReplyParser()
+        var hPieces: [ReplyEvent] = []
+        for ch in handoff { hPieces += h2.feed(String(ch)) }
+        hPieces += h2.finish()
+        check("parser: agent tag", hEvents.contains(.delegate(title: "Notch apps compared", task: longTask)), "\(hEvents.count) events")
+        check("parser: agent tag longer than a drawing tag", longTask.count > ReplyParser.maxTagLength)
+        check("parser: agent tag chunking doesn't change output", hEvents == hPieces)
+        let hText = hEvents.compactMap { if case .segment(let s) = $0 { s.display } else { nil } }.joined(separator: " ")
+        check("parser: agent tag not spoken", !hText.contains("agent:") && !hText.contains("NotchNook") && hText.contains("report back"), hText)
+        check("parser: agent tag without title", ReplyParser.parseAgent("agent:find the best standing desk under $400")?.title == "find the best standing desk under")
+        check("parser: empty agent tag dropped", ReplyParser.parseAgent("agent: ") == nil)
+        check("prompt: agent rules", SystemPrompt.make(vocabulary: []).contains("[[agent:short title|the full task]]"))
+        let ctx = SystemPrompt.context(screenshot: nil, mode: .text, tourHint: nil, drewLoop: false,
+                                       agentTools: "Agents can use: Brave Search (search).", agentRuns: ["- \"Desks\": still working."])
+        check("context: agent tools and runs", ctx.contains("Agents can use: Brave Search") && ctx.contains("\"Desks\": still working"))
+
         check("parser: path points", ReplyParser.parseTag("path:1,2,3,4,5,6,7|route")?.points == [1, 2, 3, 4, 5, 6])
         check("parser: box needs 4 numbers", ReplyParser.parseTag("box:1,2,3|x") == nil)
         var steps = ReplyParser()

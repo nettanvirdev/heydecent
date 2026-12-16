@@ -9,3 +9,7 @@ A tiny AI buddy that lives in your notch: hold two keys to talk, it answers next
 | `apps/heydecent-windows/` | Windows app (to be built from `apps/docs/`). |
 
 Jump straight to any screen for QA: run the app with `-scene <name>` (e.g. `-scene home`, `-scene tour3`, `-scene settings-voice`). Scene list: `apps/heydecent-macos/heydecent/App/DemoScenes.swift`.
+
+## License
+
+[MIT](LICENSE) © 2026 [Tanvir Ahamed](https://github.com/nettanvirdev)

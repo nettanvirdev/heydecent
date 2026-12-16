@@ -14,11 +14,23 @@ Without API keys, it runs on demo replies (an in-process stand-in for Claude) an
 
 Keys are stored in Windows Credential Manager and only sent to their provider.
 
+## Requirements
+
+- Windows 10 (2004 or later) or Windows 11
+- [Rust](https://rustup.rs) 1.88 or later, with the default MSVC toolchain
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the **Desktop development with C++** workload, which includes the Windows SDK
+
+The first build needs an internet connection and takes a while, because it compiles every dependency.
+
 ## Run
+
+From this folder (`apps/heydecent-windows`):
 
 ```bash
 cargo run --release
 ```
+
+The built app is `target/release/heydecent.exe`. It's a single file you can copy anywhere.
 
 | Flag | What it does |
 | --- | --- |
@@ -70,6 +82,21 @@ src/
 ```
 
 Each backend folder has its own README with its API and threading rules.
+
+## Where your data lives
+
+| What | Where |
+| --- | --- |
+| API keys and tool secrets | Windows Credential Manager |
+| Settings, conversations, memory, skills, tools | `%APPDATA%\HeyDecent` |
+
+## Troubleshooting
+
+- **The build can't find `link.exe` or `rc.exe`.** Install the C++ workload listed under Requirements, then open a new terminal.
+- **It doesn't hear you.** Turn on **Online speech recognition** in Windows' privacy settings, or add a Groq key and choose Whisper. Also check that desktop apps can use the microphone.
+- **There's no voice.** Speech needs an ElevenLabs key.
+- **Ctrl + Alt does nothing.** Use the left Alt key; the right one counts as AltGr.
+- **You want to start over.** Run it with `-resetOnboarding`.
 
 ## Footprint
 

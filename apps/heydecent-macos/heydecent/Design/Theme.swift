@@ -20,7 +20,7 @@ extension Color {
     }
 }
 
-/// Colors sampled from the reference captures (see apps/docs/heydecent-teardown.md).
+/// Colors sampled from the reference captures (see apps/docs/02-design-tokens.md).
 enum Theme {
     // Text
     static let textPrimary = Color(hex: 0xEDEDEF)

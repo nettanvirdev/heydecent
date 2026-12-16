@@ -1,6 +1,6 @@
 # 04 — Screens
 
-Every screen and state, top to bottom: size, layout (vertical stack with paddings unless stated), exact copy, and what every control does. Visual targets are in `reference/clone/` (file names in brackets). Original captures are in `reference/original/`.
+Every screen and state, top to bottom: size, layout (vertical stack with paddings unless stated), exact copy, and what every control does. Visual targets are in `reference/clone/` (file names in brackets).
 
 Card = the frosted onboarding card (see 02 § Materials) unless stated. All centered text unless stated.
 
